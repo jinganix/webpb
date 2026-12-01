@@ -19,7 +19,6 @@
 package io.github.jinganix.webpb.processor.misc;
 
 import java.lang.reflect.AccessibleObject;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /** Utility to grant reflection permit. */
@@ -27,65 +26,9 @@ public class Permit {
 
   private Permit() {}
 
-  private static final long ACCESSIBLE_OVERRIDE_FIELD_OFFSET;
-
-  private static final IllegalAccessException INIT_ERROR;
-
-  static {
-    long g;
-    Throwable ex;
-
-    try {
-      g = getOverrideFieldOffset();
-      ex = null;
-    } catch (Throwable t) {
-      g = -1L;
-      ex = t;
-    }
-
-    ACCESSIBLE_OVERRIDE_FIELD_OFFSET = g;
-    if (ex == null) {
-      INIT_ERROR = null;
-    } else if (ex instanceof IllegalAccessException) {
-      INIT_ERROR = (IllegalAccessException) ex;
-    } else {
-      INIT_ERROR = new IllegalAccessException("Cannot initialize Unsafe-based permit");
-      INIT_ERROR.initCause(ex);
-    }
-  }
-
   private static <T extends AccessibleObject> T setAccessible(T accessor) {
-    if (INIT_ERROR == null) {
-      Unsafe.putBoolean(accessor, ACCESSIBLE_OVERRIDE_FIELD_OFFSET, true);
-    } else {
-      accessor.setAccessible(true);
-    }
-
+    accessor.setAccessible(true);
     return accessor;
-  }
-
-  private static long getOverrideFieldOffset() throws Throwable {
-    Field f = null;
-    Throwable saved = null;
-    try {
-      f = AccessibleObject.class.getDeclaredField("override");
-    } catch (Throwable t) {
-      saved = t;
-    }
-
-    if (f != null) {
-      return Unsafe.objectFieldOffset(f);
-    }
-    try {
-      return Unsafe.objectFieldOffset(Fake.class.getDeclaredField("override"));
-    } catch (Throwable t) {
-      throw saved;
-    }
-  }
-
-  static class Fake {
-
-    boolean override;
   }
 
   /**

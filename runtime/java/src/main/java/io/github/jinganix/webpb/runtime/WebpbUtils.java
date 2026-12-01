@@ -147,12 +147,13 @@ public class WebpbUtils {
     if ("/".equals(file)) {
       return baseUrl.toString();
     }
-    try {
-      URL url = new URL(baseUrl.getProtocol(), baseUrl.getHost(), baseUrl.getPort(), file, null);
-      return url.toString();
-    } catch (MalformedURLException e) {
-      throw new RuntimeException(e);
+    // Same output as the deprecated new URL(protocol, host, port, file) without the warning.
+    StringBuilder builder = new StringBuilder();
+    builder.append(baseUrl.getProtocol()).append("://").append(baseUrl.getHost());
+    if (baseUrl.getPort() != -1) {
+      builder.append(':').append(baseUrl.getPort());
     }
+    return builder.append(file).toString();
   }
 
   /**
@@ -173,8 +174,9 @@ public class WebpbUtils {
     }
     try {
       String url = path.startsWith("/") ? "https://a" + path : path;
-      new URL(url.replaceAll("[{}]", ""));
-    } catch (MalformedURLException e) {
+      // Encode spaces like the downstream encodePathSegment does; URL accepted them, URI rejects.
+      URI.create(url.replaceAll("[{}]", "").replace(" ", "%20")).toURL();
+    } catch (MalformedURLException | IllegalArgumentException e) {
       return false;
     }
     return true;
@@ -276,7 +278,7 @@ public class WebpbUtils {
         return null;
       }
     }
-    return jsonNode.asText();
+    return jsonNode.asString();
   }
 
   /**

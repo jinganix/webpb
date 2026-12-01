@@ -20,6 +20,7 @@ package io.github.jinganix.webpb.runtime.webflux;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -66,7 +67,7 @@ class WebpbReactiveHandlerMethodArgumentResolverTest {
     WebpbReactiveHandlerMethodArgumentResolver resolver =
         new WebpbReactiveHandlerMethodArgumentResolver();
     MethodParameter parameter = mock(MethodParameter.class);
-    when(parameter.getParameterType()).thenReturn((Class) FooRequest.class);
+    doReturn(FooRequest.class).when(parameter).getParameterType();
     when(parameter.hasParameterAnnotation(RequestBody.class)).thenReturn(true);
 
     // When / Then

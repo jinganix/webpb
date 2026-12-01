@@ -35,7 +35,6 @@ import javax.lang.model.element.TypeElement;
 public final class WebpbJavacBootstrap extends AbstractProcessor {
 
   static {
-    IllegalAccessLoggerDisabler.disable();
     JvmOpens.addOpens(WebpbJavacBootstrap.class);
   }
 

@@ -24,7 +24,7 @@ dependencies {
   testImplementation(project(":lib:tests"))
 }
 
-val extractSources by tasks.registering(DefaultTask::class) {
+val extractSources = tasks.register<DefaultTask>("extractSources") {
   sourceSets {
     main {
       proto {
