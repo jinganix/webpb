@@ -31,9 +31,9 @@ import io.github.jinganix.webpb.commons.SegmentGroup;
 import io.github.jinganix.webpb.commons.UrlSegment;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.apache.commons.lang3.StringUtils;
 
 /** Utilities to handle protobuf descriptors. */
 public class DescriptorUtils {
@@ -115,7 +115,7 @@ public class DescriptorUtils {
       return false;
     }
     for (int i = 1; i <= p2.length; i++) {
-      if (!StringUtils.equals(p1[p1.length - i], p2[p2.length - i])) {
+      if (!Objects.equals(p1[p1.length - i], p2[p2.length - i])) {
         return false;
       }
     }

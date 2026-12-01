@@ -7,7 +7,7 @@ plugins {
   id("com.diffplug.spotless")
 }
 
-val versionGoogleJavaFormat: String by project
+val versionGoogleJavaFormat: String = project.property("versionGoogleJavaFormat") as String
 
 repositories {
   mavenCentral()

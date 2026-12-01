@@ -71,7 +71,7 @@ public class EnumerationDeserializer<E extends Enumeration<?>> extends ValueDese
     }
     if (p.hasToken(JsonToken.VALUE_NUMBER_INT)) {
       E result = null;
-      String text = p.getText();
+      String text = p.getString();
       if (valueMap != null) {
         result = valueMap.get(p.getIntValue());
         if (result == null) {
@@ -88,7 +88,7 @@ public class EnumerationDeserializer<E extends Enumeration<?>> extends ValueDese
       return result;
     }
     throw InvalidFormatException.from(
-        p, "Unexpected token for enumeration: " + p.currentToken(), p.getText(), targetType(ctx));
+        p, "Unexpected token for enumeration: " + p.currentToken(), p.getString(), targetType(ctx));
   }
 
   private Class<?> targetType(DeserializationContext ctx) {

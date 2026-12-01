@@ -19,7 +19,7 @@
 package io.github.jinganix.webpb.utilities.utils;
 
 import java.net.MalformedURLException;
-import java.net.URL;
+import java.net.URI;
 import org.apache.commons.lang3.StringUtils;
 
 /** Utilities. */
@@ -38,9 +38,9 @@ public class Utils {
       return path;
     }
     try {
-      new URL(path);
+      URI.create(path).toURL();
       return StringUtils.stripEnd(path, "/");
-    } catch (MalformedURLException ignored) {
+    } catch (MalformedURLException | IllegalArgumentException ignored) {
       // ignored
     }
     String tmp = StringUtils.stripStart(path, "/");

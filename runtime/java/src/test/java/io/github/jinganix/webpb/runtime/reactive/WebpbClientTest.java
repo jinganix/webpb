@@ -28,7 +28,7 @@ import io.github.jinganix.webpb.runtime.model.BadRequest;
 import io.github.jinganix.webpb.runtime.model.FooRequest;
 import io.github.jinganix.webpb.runtime.model.FooResponse;
 import java.net.MalformedURLException;
-import java.net.URL;
+import java.net.URI;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -162,7 +162,7 @@ class WebpbClientTest {
     WebpbClient webpbClient = new WebpbClient(builder.build());
 
     // When
-    String url = webpbClient.formatUrl(new URL("https://abc"), new FooRequest());
+    String url = webpbClient.formatUrl(URI.create("https://abc").toURL(), new FooRequest());
 
     // Then
     assertThat(url).isEqualTo("https://abc/domain/123/action?p=true&size=20&page=10");
@@ -178,7 +178,7 @@ class WebpbClientTest {
         new FooRequest(WebpbMeta.builder().method("GET").path("https://domain").build());
 
     // When / Then
-    assertThatThrownBy(() -> webpbClient.formatUrl(new URL("https://abc"), request))
+    assertThatThrownBy(() -> webpbClient.formatUrl(URI.create("https://abc").toURL(), request))
         .isInstanceOf(RuntimeException.class);
   }
 }

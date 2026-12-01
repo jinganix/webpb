@@ -25,7 +25,7 @@ import io.github.jinganix.webpb.runtime.model.BadRequest;
 import io.github.jinganix.webpb.runtime.model.FooRequest;
 import io.github.jinganix.webpb.runtime.model.Pageable;
 import java.net.MalformedURLException;
-import java.net.URL;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,7 +73,8 @@ class WebpbUtilsTest {
     // Given
 
     // When
-    String url = WebpbUtils.formatUrl(new URL("https://abc"), objectMapper, new FooRequest());
+    String url =
+        WebpbUtils.formatUrl(URI.create("https://abc").toURL(), objectMapper, new FooRequest());
 
     // Then
     assertThat(url).isEqualTo("https://abc/domain/123/action?p=true&size=20&page=10");
@@ -87,7 +88,7 @@ class WebpbUtilsTest {
     // When
     String url =
         WebpbUtils.formatUrl(
-            new URL("https://abc"),
+            URI.create("https://abc").toURL(),
             objectMapper,
             new FooRequest().setPageable(new Pageable().setPage(null).setSize(null)));
 
@@ -113,7 +114,8 @@ class WebpbUtilsTest {
     // Given
 
     // When
-    String url = WebpbUtils.formatUrl(new URL("https://a?a=1"), objectMapper, new FooRequest());
+    String url =
+        WebpbUtils.formatUrl(URI.create("https://a?a=1").toURL(), objectMapper, new FooRequest());
 
     // Then
     assertThat(url).isEqualTo("https://a/domain/123/action?a=1&p=true&size=20&page=10");
@@ -147,7 +149,7 @@ class WebpbUtilsTest {
     // When
     String url =
         WebpbUtils.formatUrl(
-            new URL("https://domain"),
+            URI.create("https://domain").toURL(),
             objectMapper,
             new FooRequest(WebpbMeta.builder().method("GET").path("/").build()));
 
@@ -163,7 +165,7 @@ class WebpbUtilsTest {
     // When
     String url =
         WebpbUtils.formatUrl(
-            new URL("https://domain"),
+            URI.create("https://domain").toURL(),
             objectMapper,
             new FooRequest(WebpbMeta.builder().method("GET").context("ctx").path("/").build()));
 
@@ -224,7 +226,8 @@ class WebpbUtilsTest {
         new FooRequest(WebpbMeta.builder().method("GET").path("https://domain").build());
 
     // When / Then
-    assertThatThrownBy(() -> WebpbUtils.formatUrl(new URL("https://abc"), objectMapper, request))
+    assertThatThrownBy(
+            () -> WebpbUtils.formatUrl(URI.create("https://abc").toURL(), objectMapper, request))
         .isInstanceOf(RuntimeException.class);
   }
 

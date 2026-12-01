@@ -32,14 +32,14 @@ for (key in properties.stringPropertyNames()) {
   ext.set(key, properties.getProperty(key))
 }
 
-val versionDependencyManagementPlugin: String by project
-val versionGoogleJavaFormat: String by project
-val versionGradleMavenPublishPlugin: String by project
-val versionGradleVersionsPlugin: String by project
-val versionJacoco: String by project
-val versionProtobufGradlePlugin: String by project
-val versionSpotlessPluginGradle: String by project
-val versionSpringBootGradlePlugin: String by project
+val versionDependencyManagementPlugin: String = project.property("versionDependencyManagementPlugin") as String
+val versionGoogleJavaFormat: String = project.property("versionGoogleJavaFormat") as String
+val versionGradleMavenPublishPlugin: String = project.property("versionGradleMavenPublishPlugin") as String
+val versionGradleVersionsPlugin: String = project.property("versionGradleVersionsPlugin") as String
+val versionJacoco: String = project.property("versionJacoco") as String
+val versionProtobufGradlePlugin: String = project.property("versionProtobufGradlePlugin") as String
+val versionSpotlessPluginGradle: String = project.property("versionSpotlessPluginGradle") as String
+val versionSpringBootGradlePlugin: String = project.property("versionSpringBootGradlePlugin") as String
 
 dependencies {
   implementation("com.diffplug.spotless:spotless-plugin-gradle:${versionSpotlessPluginGradle}")
