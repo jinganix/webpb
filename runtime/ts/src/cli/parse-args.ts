@@ -43,35 +43,96 @@ export function parseGenerateArgs(argv: string[]): GenerateArgs {
   };
 
   let index = 0;
+  const nextValue = (flag: string): string => {
+    const value = argv[index + 1];
+    // A following flag (or the `--` separator) is a missing value, not a
+    // value: `-o --include x` used to silently set out="--include" and
+    // treat x as a proto file. Dash-leading values remain available via
+    // the --flag=value and compact -o<dir> forms.
+    if (value === undefined || (value.startsWith("-") && value.length > 1)) {
+      throw new Error(`Missing value for ${flag}`);
+    }
+    index += 1;
+    return value;
+  };
   while (index < argv.length) {
     const arg = argv[index];
     if (arg === "--") {
       result.protoFiles.push(...argv.slice(index + 1));
       break;
     }
+    // Support --flag=value and compact -I<path> / -o<dir> forms.
+    if (arg.startsWith("--") && arg.includes("=")) {
+      const separator = arg.indexOf("=");
+      const name = arg.slice(0, separator);
+      const inlineValue = arg.slice(separator + 1);
+      // An empty inline value (`--include=`) used to reach protoc as an
+      // empty -I path and fail there with a cryptic error; treat it like
+      // the missing-value case of the space-separated form.
+      if (inlineValue === "") {
+        throw new Error(`Missing value for ${name}`);
+      }
+      switch (name) {
+        case "--out":
+          result.out = inlineValue;
+          break;
+        case "--include":
+          result.includes.push(inlineValue);
+          break;
+        case "--protoc":
+          result.protoc = inlineValue;
+          break;
+        case "--plugin":
+          result.plugin = inlineValue;
+          break;
+        case "--webpb-version":
+          result.webpbVersion = inlineValue;
+          break;
+        case "--protobuf-version":
+          result.protobufVersion = inlineValue;
+          break;
+        default:
+          throw new Error(`Unknown option: ${arg}`);
+      }
+      index += 1;
+      continue;
+    }
+    if (arg.length > 2 && (arg.startsWith("-I") || arg.startsWith("-o"))) {
+      const value = arg.slice(2).replace(/^=/, "");
+      if (value === "") {
+        throw new Error(`Missing value for ${arg.slice(0, 2)}`);
+      }
+      if (arg[1] === "I") {
+        result.includes.push(value);
+      } else {
+        result.out = value;
+      }
+      index += 1;
+      continue;
+    }
     switch (arg) {
       case "-o":
       case "--out":
-        result.out = argv[++index];
+        result.out = nextValue(arg);
         break;
       case "-I":
       case "--include":
-        result.includes.push(argv[++index]);
+        result.includes.push(nextValue(arg));
         break;
       case "--no-webpb-proto":
         result.webpbProto = false;
         break;
       case "--protoc":
-        result.protoc = argv[++index];
+        result.protoc = nextValue(arg);
         break;
       case "--plugin":
-        result.plugin = argv[++index];
+        result.plugin = nextValue(arg);
         break;
       case "--webpb-version":
-        result.webpbVersion = argv[++index];
+        result.webpbVersion = nextValue(arg);
         break;
       case "--protobuf-version":
-        result.protobufVersion = argv[++index];
+        result.protobufVersion = nextValue(arg);
         break;
       case "-h":
       case "--help":

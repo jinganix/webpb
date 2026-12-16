@@ -35,6 +35,20 @@ func NewEnumGenerator(fd protoreflect.FileDescriptor) (*EnumGenerator, error) {
 
 // Generate generates Java source for an enum.
 func (g *EnumGenerator) Generate(enumDescriptor protoreflect.EnumDescriptor, tmpl string) (string, error) {
+	if err := validateJavaIdentifier("type", string(enumDescriptor.Name())); err != nil {
+		return "", err
+	}
+	values := enumDescriptor.Values()
+	for i := 0; i < values.Len(); i++ {
+		if err := validateJavaIdentifier("enum value", string(values.Get(i).Name())); err != nil {
+			return "", err
+		}
+		// The generated enum declares a private value field; an enum
+		// constant named value duplicates it.
+		if string(values.Get(i).Name()) == "value" {
+			return "", fmt.Errorf("invalid Java enum value name %q in %s: collides with generated field, rename the proto enum value", values.Get(i).Name(), enumDescriptor.FullName())
+		}
+	}
 	engine, err := sharedJavaEngine()
 	if err != nil {
 		return "", err
@@ -54,6 +68,7 @@ func (g *EnumGenerator) Generate(enumDescriptor protoreflect.EnumDescriptor, tmp
 		"className":  string(enumDescriptor.Name()),
 		"implements": implements,
 		"enums":      g.getEnums(enumDescriptor),
+		"valueCases": g.getValueCases(enumDescriptor),
 		"valueType":  g.getValueType(enumDescriptor),
 		"imports":    g.imports.ToList(),
 	}
@@ -102,9 +117,12 @@ func (g *EnumGenerator) getImplements(enumDescriptor protoreflect.EnumDescriptor
 		if err != nil {
 			return nil, err
 		}
+		if implementsSelfPart(imported, string(enumDescriptor.Name())) {
+			return nil, fmt.Errorf("enum %s implements itself (%s), remove the self-reference from implements", enumDescriptor.FullName(), impl)
+		}
 		values = append(values, imported)
 	}
-	return values, nil
+	return dedupeImplements(values), nil
 }
 
 func (g *EnumGenerator) getEnums(enumDescriptor protoreflect.EnumDescriptor) []map[string]string {
@@ -120,13 +138,28 @@ func (g *EnumGenerator) getEnums(enumDescriptor protoreflect.EnumDescriptor) []m
 	return enums
 }
 
-func (g *EnumGenerator) getEnumValue(enumDescriptor protoreflect.EnumDescriptor, descriptor protoreflect.EnumValueDescriptor) string {
-	opts := core.GetEnumValueOpts(descriptor, core.HasEnumValueOpt).GetOpt()
-	if opts.GetValue() == "" {
-		if core.IsStringValue(enumDescriptor) {
-			return `"` + string(descriptor.Name()) + `"`
+// getValueCases returns one entry per distinct wire value for the
+// fromValue switch. allow_alias enums declare several names for one
+// number, and duplicate case labels are a Java compile error.
+func (g *EnumGenerator) getValueCases(enumDescriptor protoreflect.EnumDescriptor) []map[string]string {
+	seen := map[string]struct{}{}
+	var cases []map[string]string
+	for _, entry := range g.getEnums(enumDescriptor) {
+		if _, ok := seen[entry["value"]]; ok {
+			continue
 		}
-		return fmt.Sprintf("%d", int32(descriptor.Number()))
+		seen[entry["value"]] = struct{}{}
+		cases = append(cases, entry)
 	}
-	return `"` + opts.GetValue() + `"`
+	return cases
+}
+
+func (g *EnumGenerator) getEnumValue(enumDescriptor protoreflect.EnumDescriptor, descriptor protoreflect.EnumValueDescriptor) string {
+	if value, ok := core.EnumValueString(descriptor); ok {
+		return `"` + core.EscapeJavaStringContent(value) + `"`
+	}
+	if core.IsStringValue(enumDescriptor) {
+		return `"` + string(descriptor.Name()) + `"`
+	}
+	return fmt.Sprintf("%d", int32(descriptor.Number()))
 }

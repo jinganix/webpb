@@ -5,6 +5,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +21,6 @@ import {
   it,
   vi,
 } from "vitest";
-import * as resolveProtocModule from "../../src/cli/resolve-protoc";
 import {
   cacheProtocPath,
   downloadProtocFromMaven,
@@ -40,6 +41,8 @@ vi.mock("node:fs", async (importOriginal) => {
     chmodSync: vi.fn(),
     createWriteStream: vi.fn(),
     existsSync: vi.fn(),
+    renameSync: vi.fn(),
+    rmSync: vi.fn(),
   };
 });
 
@@ -139,6 +142,14 @@ describe("downloadProtocFromMaven", () => {
     expect(chmodSync).toHaveBeenCalled();
   });
 
+  it("should use the requested platform for the Maven classifier", async () => {
+    await downloadProtocFromMaven("4.35.0", "/tmp/protoc.exe", "win32");
+
+    expect(fetch).toHaveBeenCalledWith(
+      "https://repo1.maven.org/maven2/com/google/protobuf/protoc/4.35.0/protoc-4.35.0-windows-x86_64.exe",
+    );
+  });
+
   it("should throw when response is not ok", async () => {
     vi.stubGlobal(
       "fetch",
@@ -151,6 +162,20 @@ describe("downloadProtocFromMaven", () => {
     await expect(
       downloadProtocFromMaven("4.35.0", "/tmp/protoc"),
     ).rejects.toThrow("HTTP 404");
+  });
+
+  it("should remove the temp file and not rename when the download fails", async () => {
+    vi.mocked(pipeline).mockRejectedValue(new Error("connection reset"));
+
+    await expect(
+      downloadProtocFromMaven("4.35.0", "/tmp/protoc"),
+    ).rejects.toThrow("connection reset");
+
+    expect(rmSync).toHaveBeenCalledWith(
+      expect.stringContaining("/tmp/protoc.tmp-"),
+      { force: true },
+    );
+    expect(renameSync).not.toHaveBeenCalled();
   });
 
   it("should throw when response body is empty", async () => {
@@ -228,8 +253,14 @@ describe("resolveProtoc", () => {
 
   it("should download protoc when cache is missing", async () => {
     const cached = cacheProtocPath("4.35.0");
-    vi.spyOn(resolveProtocModule, "downloadProtocFromMaven").mockResolvedValue(
-      undefined,
+    // spyOn the module namespace cannot intercept resolveProtoc's local
+    // call to downloadProtocFromMaven, so stub the network instead.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        body: Readable.from(["binary"]),
+        ok: true,
+      }),
     );
 
     await expect(resolveProtoc(tempRoot)).resolves.toBe(cached);
@@ -256,6 +287,14 @@ describe("resolveProtoc", () => {
   it("should use WEBPB_PROTOBUF_VERSION when set", async () => {
     process.env.WEBPB_PROTOBUF_VERSION = "4.99.0";
     const cached = cacheProtocPath("4.99.0");
+    vi.mocked(existsSync).mockImplementation((path) => String(path) === cached);
+
+    await expect(resolveProtoc(tempRoot)).resolves.toBe(cached);
+  });
+
+  it("should fall back to the bundled version when WEBPB_PROTOBUF_VERSION is empty", async () => {
+    process.env.WEBPB_PROTOBUF_VERSION = "";
+    const cached = cacheProtocPath("4.35.0");
     vi.mocked(existsSync).mockImplementation((path) => String(path) === cached);
 
     await expect(resolveProtoc(tempRoot)).resolves.toBe(cached);

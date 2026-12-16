@@ -17,6 +17,18 @@ type Imports struct {
 	mapper      *ImportMapper
 	rootFd      protoreflect.FileDescriptor
 	allFiles    []protoreflect.FileDescriptor
+	// localRefs are simple names already referenced as same-package types
+	// in this file; a later cross-package import of the same simple name
+	// must fall back to a fully-qualified name, because a single-type-
+	// import shadows the same-package type in this compilation unit.
+	localRefs map[string]struct{}
+	// nestedNames are simple names of types nested inside a message
+	// in the root file. A member type shadows same-package types and
+	// single-type imports throughout the enclosing class body, so a
+	// bare reference to an unrelated type with the same simple name
+	// would silently resolve to the nested declaration; such
+	// references must be fully qualified instead.
+	nestedNames map[string]struct{}
 }
 
 // NewImports creates an Imports instance.
@@ -40,6 +52,18 @@ func GetLookup(fd protoreflect.FileDescriptor) ([]ImportPath, error) {
 	if fd == nil {
 		var lookup []ImportPath
 		for _, path := range []string{
+			"java.lang.Comparable",
+			"java.lang.Deprecated",
+			"java.lang.Documented",
+			"java.lang.FunctionalInterface",
+			"java.lang.Inherited",
+			"java.lang.Iterable",
+			"java.lang.Override",
+			"java.lang.Repeatable",
+			"java.lang.Retention",
+			"java.lang.SafeVarargs",
+			"java.lang.SuppressWarnings",
+			"java.lang.Target",
 			"java.lang.Boolean",
 			"java.lang.Double",
 			"java.lang.Float",
@@ -66,6 +90,18 @@ func GetLookup(fd protoreflect.FileDescriptor) ([]ImportPath, error) {
 	}
 	var paths []string
 	paths = append(paths,
+		"java.lang.Comparable",
+		"java.lang.Deprecated",
+		"java.lang.Documented",
+		"java.lang.FunctionalInterface",
+		"java.lang.Inherited",
+		"java.lang.Iterable",
+		"java.lang.Override",
+		"java.lang.Repeatable",
+		"java.lang.Retention",
+		"java.lang.SafeVarargs",
+		"java.lang.SuppressWarnings",
+		"java.lang.Target",
 		"java.lang.Boolean",
 		"java.lang.Double",
 		"java.lang.Float",
@@ -140,8 +176,13 @@ func (i *Imports) ImportGenericDescriptor(descriptor protoreflect.Descriptor) (s
 		return i.ImportClassOrInterface(string(descriptor.Name()))
 	}
 	packageName := string(fd.Package())
-	relative := strings.Replace(string(descriptor.FullName()), packageName+".", "", 1)
-	relative = strings.TrimPrefix(relative, ".")
+	relative := string(descriptor.FullName())
+	// Only strip a declared proto package. With no package, packageName+"."
+	// is just ".": replacing its first occurrence turned the nested type
+	// Outer.Inner into OuterInner, which javac cannot resolve.
+	if packageName != "" {
+		relative = strings.TrimPrefix(relative, packageName+".")
+	}
 	prefix := ""
 	if pkg := GetJavaPackage(fd); pkg != "" {
 		prefix = pkg + "."
@@ -170,20 +211,69 @@ func (i *Imports) importName(name string) (string, error) {
 	return "", fmt.Errorf("No import path found for: %s", name)
 }
 
+func (i *Imports) nestedTypeNames() map[string]struct{} {
+	if i.nestedNames != nil {
+		return i.nestedNames
+	}
+	i.nestedNames = map[string]struct{}{}
+	if i.rootFd == nil {
+		return i.nestedNames
+	}
+	var walk func(m protoreflect.MessageDescriptor)
+	walk = func(m protoreflect.MessageDescriptor) {
+		for j := 0; j < m.Messages().Len(); j++ {
+			nested := m.Messages().Get(j)
+			i.nestedNames[string(nested.Name())] = struct{}{}
+			walk(nested)
+		}
+		for j := 0; j < m.Enums().Len(); j++ {
+			i.nestedNames[string(m.Enums().Get(j).Name())] = struct{}{}
+		}
+	}
+	for j := 0; j < i.rootFd.Messages().Len(); j++ {
+		walk(i.rootFd.Messages().Get(j))
+	}
+	return i.nestedNames
+}
+
 func (i *Imports) checkAndImport(fullPath, importPath, relative string) string {
 	mapped := i.mapper.Map(importPath)
 	importPackage := mapped
 	if idx := strings.LastIndex(mapped, "."); idx >= 0 {
 		importPackage = mapped[:idx]
 	}
+	identifier := strings.Split(relative, ".")[0]
+	if _, shadowed := i.nestedTypeNames()[identifier]; shadowed {
+		base := mapped
+		if base == "" {
+			base = importPath
+		}
+		if strings.Contains(base, ".") {
+			return base + relative[len(identifier):]
+		}
+	}
 	if importPackage == i.javaPackage || importPackage == importPath {
+		// Same-package reference stays bare only while no cross-package
+		// import binds this simple name in this file; once one does, the
+		// bare name would silently resolve to the imported type.
+		for _, imported := range i.imported {
+			if imported.Identifier() == identifier && imported.Path() != mapped {
+				return i.mapper.Map(fullPath)
+			}
+		}
+		if i.localRefs == nil {
+			i.localRefs = map[string]struct{}{}
+		}
+		i.localRefs[identifier] = struct{}{}
 		return relative
 	}
-	identifier := strings.Split(relative, ".")[0]
 	for _, imported := range i.imported {
 		if imported.Path() != mapped && imported.Identifier() == identifier {
 			return i.mapper.Map(fullPath)
 		}
+	}
+	if _, isLocal := i.localRefs[identifier]; isLocal {
+		return i.mapper.Map(fullPath)
 	}
 	if !i.containsImport(mapped) {
 		i.imported = append(i.imported, ImportPath{path: mapped, identifier: identifierFromPath(mapped)})

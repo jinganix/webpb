@@ -43,7 +43,7 @@ val versionSpringBootGradlePlugin: String = project.property("versionSpringBootG
 
 dependencies {
   implementation("com.diffplug.spotless:spotless-plugin-gradle:${versionSpotlessPluginGradle}")
-  implementation("com.github.ben-manes:gradle-versions-plugin:${versionGradleVersionsPlugin}")
+  implementation("io.github.ben-manes:gradle-versions-plugin:${versionGradleVersionsPlugin}")
   implementation("com.google.googlejavaformat:google-java-format:${versionGoogleJavaFormat}")
   implementation("com.google.protobuf:protobuf-gradle-plugin:${versionProtobufGradlePlugin}")
   implementation("com.vanniktech:gradle-maven-publish-plugin:${versionGradleMavenPublishPlugin}")

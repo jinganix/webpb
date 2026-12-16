@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -48,7 +55,7 @@ export async function downloadProtocFromMaven(
   destination: string,
   platform: NodeJS.Platform = process.platform,
 ): Promise<void> {
-  const classifier = protocMavenClassifier();
+  const classifier = protocMavenClassifier(platform);
   const fileName = `protoc-${protobufVersion}-${classifier}.exe`;
   const url = `https://repo1.maven.org/maven2/com/google/protobuf/protoc/${protobufVersion}/${fileName}`;
   mkdirSync(dirname(destination), { recursive: true });
@@ -59,10 +66,19 @@ export async function downloadProtocFromMaven(
   if (!response.body) {
     throw new Error(`Failed to download ${url}: empty response body`);
   }
-  await pipeline(response.body, createWriteStream(destination));
-  if (platform !== "win32") {
-    chmodSync(destination, 0o755);
+  // Download to a temp file and rename on success: a partial file left at
+  // the cache destination would be trusted by existsSync on the next run.
+  const tempPath = `${destination}.tmp-${process.pid}`;
+  try {
+    await pipeline(response.body, createWriteStream(tempPath));
+  } catch (error) {
+    rmSync(tempPath, { force: true });
+    throw error;
   }
+  if (platform !== "win32") {
+    chmodSync(tempPath, 0o755);
+  }
+  renameSync(tempPath, destination);
 }
 
 export async function resolveProtoc(
@@ -84,9 +100,12 @@ export async function resolveProtoc(
   }
 
   const bundled = readBundledVersions(root);
+  // Empty strings count as unset (matching the plugin resolver's `||`
+  // chain): an exported-but-empty WEBPB_PROTOBUF_VERSION must fall
+  // back to the bundled version instead of downloading "protoc--".
   const protobufVersion =
-    options.protobufVersion ??
-    process.env.WEBPB_PROTOBUF_VERSION ??
+    options.protobufVersion ||
+    process.env.WEBPB_PROTOBUF_VERSION ||
     bundled.protobufVersion;
   const cachedPath = cacheProtocPath(protobufVersion);
   if (existsSync(cachedPath)) {

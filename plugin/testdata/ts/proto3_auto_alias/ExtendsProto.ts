@@ -3,7 +3,6 @@
 // ExtendsHierarchy.proto
 
 import * as Webpb from "webpb";
-import * as ExtendsProto from "./ExtendsProto";
 
 export interface ILevel3 {
   foo_1?: number | null;
@@ -37,24 +36,24 @@ export class Level3 implements ILevel3, Webpb.WebpbMessage {
     const p = Webpb.toAlias(data, {
       a: "foo_1",
     }) as Record<string, unknown>;
-    return Object.assign(new Level3(), p);
+    const result = new Level3();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {
+    const p = Webpb.toAlias(this, {
       foo_1: "a",
-    });
+    }) as Record<string, unknown>;
+    return p;
   }
 }
 
-export interface ILevel2 extends ExtendsProto.ILevel3 {
+export interface ILevel2 extends ILevel3 {
   foo_2?: number | null;
 }
 
-export class Level2
-  extends ExtendsProto.Level3
-  implements ILevel2, Webpb.WebpbMessage
-{
+export class Level2 extends Level3 implements ILevel2, Webpb.WebpbMessage {
   foo_2?: number | null;
   webpbMeta: () => Webpb.WebpbMeta;
 
@@ -84,26 +83,26 @@ export class Level2
       a: "foo_1",
       b: "foo_2",
     }) as Record<string, unknown>;
-    return Object.assign(new Level2(), p);
+    const result = new Level2();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {
+    const p = Webpb.toAlias(this, {
       foo_1: "a",
       foo_2: "b",
-    });
+    }) as Record<string, unknown>;
+    return p;
   }
 }
 
-export interface ILevel1 extends ExtendsProto.ILevel2 {
+export interface ILevel1 extends ILevel2 {
   foo_3?: number | null;
   foo_4?: number | null;
 }
 
-export class Level1
-  extends ExtendsProto.Level2
-  implements ILevel1, Webpb.WebpbMessage
-{
+export class Level1 extends Level2 implements ILevel1, Webpb.WebpbMessage {
   foo_3?: number | null;
   foo_4?: number | null;
   webpbMeta: () => Webpb.WebpbMeta;
@@ -136,15 +135,18 @@ export class Level1
       c: "foo_3",
       d: "foo_4",
     }) as Record<string, unknown>;
-    return Object.assign(new Level1(), p);
+    const result = new Level1();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {
+    const p = Webpb.toAlias(this, {
       foo_1: "a",
       foo_2: "b",
       foo_3: "c",
       foo_4: "d",
-    });
+    }) as Record<string, unknown>;
+    return p;
   }
 }

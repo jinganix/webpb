@@ -37,10 +37,18 @@ public final class EnumValuesMap {
     }
     Map<Object, Enumeration<?>> valueMap = new HashMap<>();
     Class<Enumeration<?>> enumClass = (Class<Enumeration<?>>) clazz;
-    for (Enumeration<?> value : enumClass.getEnumConstants()) {
-      valueMap.put(value.getValue(), value);
-      valueMap.put(String.valueOf(value.getValue()), value);
-      valueMap.put(String.valueOf(value), value);
+    Enumeration<?>[] constants = enumClass.getEnumConstants();
+    // Wire values must win over member names: a string-valued enum can
+    // declare a wire value equal to another constant's name, and the
+    // name fallback of the earlier constant must not hide that wire
+    // value. First constant wins for duplicate wire values (allow_alias),
+    // matching the generated fromValue switches.
+    for (Enumeration<?> value : constants) {
+      valueMap.putIfAbsent(value.getValue(), value);
+      valueMap.putIfAbsent(String.valueOf(value.getValue()), value);
+    }
+    for (Enumeration<?> value : constants) {
+      valueMap.putIfAbsent(String.valueOf(value), value);
     }
     return valueMap;
   }

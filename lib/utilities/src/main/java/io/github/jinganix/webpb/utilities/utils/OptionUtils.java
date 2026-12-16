@@ -45,7 +45,6 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.apache.commons.lang3.StringUtils;
 
 /** Utilities to handle options. */
 public class OptionUtils {
@@ -212,13 +211,20 @@ public class OptionUtils {
    * @return true if use string value
    */
   public static boolean isStringValue(EnumDescriptor descriptor) {
+    if (descriptor == null) {
+      return false;
+    }
     EnumOpts enumOpts = getOpts(descriptor, EnumOpts::hasOpt);
     if (enumOpts.getOpt().getStringValue()) {
       return true;
     }
     for (Descriptors.EnumValueDescriptor valueDescriptor : descriptor.getValues()) {
       OptEnumValueOpts opts = getOpts(valueDescriptor, EnumValueOpts::hasOpt).getOpt();
-      if (!StringUtils.isEmpty(opts.getValue())) {
+      // Presence, not non-empty: an explicitly declared empty wire
+      // string (value: "") still marks the enum string-valued, like
+      // the Go core IsStringValue presence check. isEmpty missed it
+      // and reported a numeric enum.
+      if (opts.hasValue()) {
         return true;
       }
     }
@@ -233,6 +239,13 @@ public class OptionUtils {
    */
   public static List<Descriptor> getExtendedMessages(Descriptor descriptor) {
     List<Descriptor> descriptors = new ArrayList<>();
+    if (descriptor == null) {
+      return descriptors;
+    }
+    // Guard extends cycles (A extends B, B extends A): extends is a
+    // free-form string protoc does not validate, and an unguarded walk
+    // hangs forever (matching the Go core generator).
+    Set<String> visited = new HashSet<>(Set.of(descriptor.getFullName()));
     do {
       OptMessageOpts messageOpts = getOpts(descriptor, MessageOpts::hasOpt).getOpt();
       if (!messageOpts.hasExtends()) {
@@ -242,6 +255,10 @@ public class OptionUtils {
       descriptor =
           resolveMessage(Collections.singletonList(descriptor.getFile()), messageOpts.getExtends());
       if (descriptor != null) {
+        if (!visited.add(descriptor.getFullName())) {
+          Collections.reverse(descriptors);
+          return descriptors;
+        }
         descriptors.add(descriptor);
       }
     } while (true);
@@ -275,6 +292,9 @@ public class OptionUtils {
    * @return all fields
    */
   public static List<FieldDescriptor> getAllFields(Descriptor descriptor) {
+    if (descriptor == null) {
+      return new ArrayList<>();
+    }
     return Stream.of(getExtendedMessages(descriptor), Collections.singletonList(descriptor))
         .flatMap(List::stream)
         .map(Descriptor::getFields)

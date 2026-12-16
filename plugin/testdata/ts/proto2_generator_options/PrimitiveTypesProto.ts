@@ -57,6 +57,6 @@ export class PrimitiveTypes implements IPrimitiveTypes, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

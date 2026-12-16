@@ -1,11 +1,15 @@
 package javagen
 
 import (
+	"encoding/base64"
 	"fmt"
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 
 	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
+	"github.com/jinganix/webpb/plugin/internal/commons"
 	"github.com/jinganix/webpb/plugin/internal/core"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -120,7 +124,26 @@ func normalizeJavaTemplateOutput(content string) string {
 }
 
 func (g *MessageGenerator) getMessageData(descriptor protoreflect.MessageDescriptor, level int) (map[string]any, error) {
+	if err := validateJavaIdentifier("type", string(descriptor.Name())); err != nil {
+		return nil, err
+	}
 	opts := core.GetMessageOpts(descriptor, core.HasMessageOpt).GetOpt()
+	if err := core.ValidateHTTPMethod(opts.GetMethod()); err != nil {
+		return nil, err
+	}
+	if err := core.ValidateContext(opts.GetContext()); err != nil {
+		return nil, err
+	}
+	// Reject unbalanced braces at codegen like the Go/TS generators, instead
+	// of deferring to a generic runtime "Invalid meta" failure.
+	normalizedPath := core.Normalize(opts.GetPath())
+	group, err := commons.Of(normalizedPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := core.Validation(group, descriptor, g.allFiles); err != nil {
+		return nil, err
+	}
 	annos, err := g.getMessageAnnotations(descriptor)
 	if err != nil {
 		return nil, err
@@ -150,9 +173,14 @@ func (g *MessageGenerator) getMessageData(descriptor protoreflect.MessageDescrip
 		"className":  string(descriptor.Name()),
 		"extend":     extend,
 		"implements": implements,
-		"method":     opts.GetMethod(),
-		"context":    core.Normalize(opts.GetContext()),
-		"path":       core.Normalize(opts.GetPath()),
+		// Templates embed these in Java string literals; escape backslash,
+		// quote and control chars so a path like /a\b keeps its backslash
+		// instead of becoming a \b escape in the generated source.
+		// Uppercase like the other generators: the annotation
+		// processor splices this into RequestMethod.<METHOD>.
+		"method":     core.EscapeJavaStringContent(strings.ToUpper(opts.GetMethod())),
+		"context":    core.EscapeJavaStringContent(core.Normalize(opts.GetContext())),
+		"path":       core.EscapeJavaStringContent(normalizedPath),
 		"webpbMeta":  webpbMeta,
 		"fields":     fields,
 		"nestedMsgs": nestedMsgs,
@@ -187,16 +215,62 @@ func (g *MessageGenerator) getMessageAnnotations(descriptor protoreflect.Message
 	return annos, nil
 }
 
+// baseDiscriminatorField returns the base message's sub_type field. A plain
+// string field carries the literal sub_value on the wire (like the Go
+// registry and the TS fromAliases table), so a dotted value that happens to
+// name an enum member must not be resolved to that member's number or name.
+func (g *MessageGenerator) baseDiscriminatorField(descriptor protoreflect.MessageDescriptor) protoreflect.FieldDescriptor {
+	opts := core.GetMessageOpts(descriptor, core.HasMessageOpt).GetOpt()
+	if opts.GetExtends() == "" {
+		return nil
+	}
+	base := core.ResolveMessagePreferFile(g.allFiles, descriptor, opts.GetExtends())
+	if base == nil {
+		return nil
+	}
+	prop := core.GetMessageOpts(base, core.HasMessageOpt).GetOpt().GetSubType()
+	for _, field := range core.GetMemberFields(g.allFiles, base) {
+		if string(field.Name()) == prop {
+			return field
+		}
+	}
+	return nil
+}
+
 func (g *MessageGenerator) getSubValueAnnotations(descriptor protoreflect.MessageDescriptor) []string {
 	var result []string
+	discriminator := g.baseDiscriminatorField(descriptor)
 	for _, subValue := range core.GetMessageOpts(descriptor, core.HasMessageOpt).GetOpt().GetSubValues() {
-		if !strings.Contains(subValue, ".") {
-			result = append(result, `@WebpbSubValue("`+subValue+`")`)
+		if discriminator == nil || discriminator.Kind() == protoreflect.StringKind {
+			result = append(result, `@WebpbSubValue("`+core.EscapeJavaStringContent(subValue)+`")`)
 			continue
 		}
-		valueDescriptor := core.ResolveEnumValue([]protoreflect.FileDescriptor{descriptor.ParentFile()}, subValue)
+		var valueDescriptor protoreflect.EnumValueDescriptor
+		if strings.Contains(subValue, ".") {
+			valueDescriptor = core.ResolveEnumValue([]protoreflect.FileDescriptor{descriptor.ParentFile()}, subValue)
+		} else if core.IsEnum(discriminator) && discriminator.Enum() != nil {
+			// A bare member name resolves against the base discriminator
+			// enum, not against every enum in the request.
+			enum := discriminator.Enum()
+			if resolved := core.ResolveEnum(g.allFiles, string(enum.FullName())); resolved != nil {
+				enum = resolved
+			}
+			valueDescriptor = enum.Values().ByName(protoreflect.Name(subValue))
+		}
 		if valueDescriptor == nil {
-			result = append(result, `@WebpbSubValue("`+subValue+`")`)
+			result = append(result, `@WebpbSubValue("`+core.EscapeJavaStringContent(subValue)+`")`)
+			continue
+		}
+		if enum, ok := valueDescriptor.Parent().(protoreflect.EnumDescriptor); ok && core.IsStringValue(enum) {
+			// String-valued enums put the wire string (not the number or
+			// member name) on the wire. Registering the numeric/name form
+			// left Java unable to dispatch a subtype from alias data,
+			// while Go and TS register the wire value.
+			wire := string(valueDescriptor.Name())
+			if explicit, declared := core.EnumValueString(valueDescriptor); declared {
+				wire = explicit
+			}
+			result = append(result, `@WebpbSubValue("`+core.EscapeJavaStringContent(wire)+`")`)
 			continue
 		}
 		result = append(result,
@@ -213,13 +287,69 @@ func (g *MessageGenerator) getExtend(descriptor protoreflect.MessageDescriptor) 
 		return nil, nil
 	}
 	extends := opts.GetExtends()
-	if strings.Contains(extends, ".") {
+	// Well-known types are final classes in protobuf-java and are not
+	// generated as webpb types; extending one cannot compile.
+	if resolved := core.ResolveMessage(g.allFiles, extends); resolved != nil && strings.HasPrefix(string(resolved.FullName()), "google.protobuf.") {
+		return nil, fmt.Errorf("extends target %s is a well-known type that cannot be extended in generated Java", resolved.FullName())
+	}
+	if !strings.Contains(extends, ".") {
+		// Single-segment names keep the historical import-lookup
+		// resolution (longest matching Java path wins when several
+		// imported files define the same simple name). Only when the
+		// lookup misses — the target lives in a file this file does
+		// not import — fall back to resolving across the whole request.
+		if imported, err := g.imports.ImportClassOrInterface(extends); err == nil {
+			return imported, nil
+		}
 		if resolved := core.ResolveMessage(g.allFiles, extends); resolved != nil {
 			return g.imports.ImportGenericDescriptor(resolved)
 		}
+		return g.imports.ImportClassOrInterface(extends)
+	}
+	// Dotted names resolve by suffix through the import closure first,
+	// then across every file in the request.
+	if descriptor.ParentFile() != nil {
+		if resolved := core.ResolveMessage([]protoreflect.FileDescriptor{descriptor.ParentFile()}, extends); resolved != nil {
+			return g.imports.ImportGenericDescriptor(resolved)
+		}
+	}
+	if resolved := core.ResolveMessage(g.allFiles, extends); resolved != nil {
+		return g.imports.ImportGenericDescriptor(resolved)
 	}
 	return g.imports.ImportClassOrInterface(extends)
 }
+
+// dedupeImplements drops duplicate interface entries (by base type
+// name, ignoring type arguments) while preserving order: the
+// generated WebpbMessage/Enumeration seed already occupies its slot,
+// so a repeated entry would emit `implements X, X`, which javac
+// rejects as a duplicate interface.
+// implementsSelfPart reports whether a rendered implements entry names
+// the type being generated itself by simple name (`class A implements A`
+// or a same-simple-name import): javac rejects both, so generation must
+// reject instead of emitting uncompilable code.
+func implementsSelfPart(imported, own string) bool {
+	base := strings.TrimSpace(strings.SplitN(imported, "<", 2)[0])
+	if i := strings.LastIndex(base, "."); i >= 0 {
+		base = base[i+1:]
+	}
+	return base == own
+}
+
+func dedupeImplements(values []string) []string {
+	seen := map[string]struct{}{}
+	out := values[:0]
+	for _, value := range values {
+		key := strings.TrimSpace(strings.SplitN(value, "<", 2)[0])
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, value)
+	}
+	return out
+}
+
 func (g *MessageGenerator) getImplements(descriptor protoreflect.MessageDescriptor) ([]string, error) {
 	opts := core.GetMessageOpts(descriptor, core.HasMessageOpt).GetOpt()
 	webpbMessage, err := g.imports.ImportClassOrInterface("WebpbMessage")
@@ -232,16 +362,37 @@ func (g *MessageGenerator) getImplements(descriptor protoreflect.MessageDescript
 		if err != nil {
 			return nil, err
 		}
+		if implementsSelfPart(imported, string(descriptor.Name())) {
+			return nil, fmt.Errorf("message %s implements itself (%s), remove the self-reference from implements", descriptor.FullName(), impl)
+		}
 		values = append(values, imported)
 	}
-	return values, nil
+	return dedupeImplements(values), nil
 }
 
 func (g *MessageGenerator) getFields(descriptor protoreflect.MessageDescriptor) ([]map[string]any, error) {
 	autoAliases := core.GetAutoAliases(g.allFiles, descriptor)
 	fields := core.GetMemberFields(g.allFiles, descriptor)
 	out := make([]map[string]any, 0, len(fields))
+	seenAccessors := map[string]string{}
 	for _, field := range fields {
+		if err := validateJavaIdentifier("field", string(field.Name())); err != nil {
+			return nil, err
+		}
+		// Generated message bodies declare WEBPB_METHOD/CONTEXT/PATH/META
+		// constants; a field with one of those names duplicates the field.
+		switch string(field.Name()) {
+		case "WEBPB_METHOD", "WEBPB_CONTEXT", "WEBPB_PATH", "WEBPB_META":
+			return nil, fmt.Errorf("invalid Java field name %q in %s: collides with generated constant, rename the proto field", field.Name(), descriptor.FullName())
+		}
+		// Getter/setter names capitalize only the first letter, so fields
+		// differing only in first-letter case ("x" and "X") would emit
+		// duplicate getX/setX methods.
+		accessor := core.Capitalize(string(field.Name()))
+		if existing, ok := seenAccessors[accessor]; ok {
+			return nil, fmt.Errorf("duplicate Java accessor name %q for fields %q and %q in %s", accessor, existing, field.Name(), descriptor.FullName())
+		}
+		seenAccessors[accessor] = string(field.Name())
 		fieldType, err := g.getFieldType(field)
 		if err != nil {
 			return nil, err
@@ -254,11 +405,15 @@ func (g *MessageGenerator) getFields(descriptor protoreflect.MessageDescriptor) 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, map[string]any{
+		entry := map[string]any{
 			"type":  fieldType,
 			"name":  string(field.Name()),
 			"annos": annos,
-		})
+		}
+		if literal, ok := g.defaultLiteral(field); ok {
+			entry["default"] = literal
+		}
+		out = append(out, entry)
 	}
 	return out, nil
 }
@@ -356,6 +511,9 @@ func (g *MessageGenerator) getFieldAnnotations(descriptor protoreflect.MessageDe
 			return nil, err
 		}
 		mapping := core.ResolveJavaValidationMapping(g.fileDescriptor)
+		if err := core.ValidateJavaValidationMapping(mapping); err != nil {
+			return nil, err
+		}
 		annotations = append(annotations, core.RenderJavaFieldValidation(field, valid, mapping)...)
 	}
 	if core.GetFieldOpts(field, core.HasFieldOpt).GetOpt().GetInQuery() {
@@ -381,11 +539,111 @@ func (g *MessageGenerator) getFieldAnnotations(descriptor protoreflect.MessageDe
 	return out, nil
 }
 
+// defaultLiteral renders an explicit proto default as a Java initializer,
+// matching the TS and Go generators instead of dropping the default.
+func (g *MessageGenerator) defaultLiteral(field protoreflect.FieldDescriptor) (string, bool) {
+	if field.IsList() || field.IsMap() || !field.HasDefault() {
+		return "", false
+	}
+	value := field.Default()
+	switch field.Kind() {
+	case protoreflect.StringKind:
+		return `"` + core.EscapeJavaStringContent(value.String()) + `"`, true
+	case protoreflect.BoolKind:
+		return strconv.FormatBool(value.Bool()), true
+	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
+		return strconv.FormatInt(value.Int(), 10), true
+	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
+		// value.Int() panics on unsigned kinds, and a bare literal above
+		// Integer.MAX_VALUE does not compile as an int; parse unsigned.
+		u := value.Uint()
+		if u > math.MaxInt32 {
+			return `Integer.parseUnsignedInt("` + strconv.FormatUint(u, 10) + `")`, true
+		}
+		return strconv.FormatUint(u, 10), true
+	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
+		return strconv.FormatInt(value.Int(), 10) + "L", true
+	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
+		u := value.Uint()
+		if u > math.MaxInt64 {
+			return `Long.parseUnsignedLong("` + strconv.FormatUint(u, 10) + `")`, true
+		}
+		return strconv.FormatUint(u, 10) + "L", true
+	case protoreflect.FloatKind:
+		f := value.Float()
+		if math.IsInf(f, 1) {
+			return "Float.POSITIVE_INFINITY", true
+		}
+		if math.IsInf(f, -1) {
+			return "Float.NEGATIVE_INFINITY", true
+		}
+		if math.IsNaN(f) {
+			return "Float.NaN", true
+		}
+		return strconv.FormatFloat(f, 'g', -1, 32) + "f", true
+	case protoreflect.DoubleKind:
+		f := value.Float()
+		if math.IsInf(f, 1) {
+			return "Double.POSITIVE_INFINITY", true
+		}
+		if math.IsInf(f, -1) {
+			return "Double.NEGATIVE_INFINITY", true
+		}
+		if math.IsNaN(f) {
+			return "Double.NaN", true
+		}
+		s := strconv.FormatFloat(f, 'g', -1, 64)
+		// Boxed Double cannot take an int literal (Double d = 2 is a
+		// compile error), and -0 would also lose the sign of -0.0.
+		if !strings.ContainsAny(s, ".eE") {
+			s += ".0"
+		}
+		return s, true
+	case protoreflect.BytesKind:
+		return `java.util.Base64.getDecoder().decode("` + base64.StdEncoding.EncodeToString(value.Bytes()) + `")`, true
+	case protoreflect.EnumKind:
+		if isWellKnownDescriptor(field.Enum()) {
+			return strconv.Itoa(int(core.EnumDefaultNumber(field, field.Enum()))), true
+		}
+		// Cross-file enum types are placeholders with empty value sets;
+		// resolve the real enum so the default is not silently dropped.
+		enumDesc := field.Enum()
+		if resolved := core.ResolveEnum(g.allFiles, string(enumDesc.FullName())); resolved != nil {
+			enumDesc = resolved
+		}
+		enumValue := enumDesc.Values().ByNumber(core.EnumDefaultNumber(field, enumDesc))
+		if enumValue == nil {
+			return "", false
+		}
+		ref, err := g.imports.ImportGenericDescriptor(enumDesc)
+		if err != nil {
+			return "", false
+		}
+		return ref + "." + string(enumValue.Name()), true
+	default:
+		return "", false
+	}
+}
+
 func (g *MessageGenerator) toType(field protoreflect.FieldDescriptor) (string, error) {
 	if typ, ok := javaPrimitiveTypes[field.Kind()]; ok {
 		return typ, nil
 	}
+	// Well-known google.protobuf types have no webpb-generated Java
+	// class and the runtime carries no protobuf-java dependency, so
+	// importing com.google.protobuf.* would not compile for users
+	// following the README setup. Render them opaque, like TS.
+	// google.protobuf.Any is the exception: the import mapper already
+	// rewrites it to the runtime's marker interface.
+	if isWellKnownDescriptor(core.GetGenericDescriptor(field)) &&
+		string(core.GetGenericDescriptor(field).FullName()) != "google.protobuf.Any" {
+		return "Object", nil
+	}
 	return g.imports.ImportGenericDescriptor(core.GetGenericDescriptor(field))
+}
+
+func isWellKnownDescriptor(d protoreflect.Descriptor) bool {
+	return d != nil && strings.HasPrefix(string(d.FullName()), "google.protobuf.")
 }
 
 func javaGenGetterOrDefault(opts *webpb.JavaFileOpts) bool {
@@ -403,13 +661,6 @@ func javaGenSetterOrDefault(opts *webpb.JavaFileOpts) bool {
 }
 
 func (g *MessageGenerator) getNestedMessages(descriptor protoreflect.MessageDescriptor, level int) ([]string, error) {
-	mapFields := map[string]struct{}{}
-	for i := 0; i < descriptor.Fields().Len(); i++ {
-		field := descriptor.Fields().Get(i)
-		if field.IsMap() {
-			mapFields[core.Capitalize(string(field.Name()))+"Entry"] = struct{}{}
-		}
-	}
 	engine, err := sharedJavaEngine()
 	if err != nil {
 		return nil, err
@@ -417,8 +668,20 @@ func (g *MessageGenerator) getNestedMessages(descriptor protoreflect.MessageDesc
 	var nested []string
 	for i := 0; i < descriptor.Messages().Len(); i++ {
 		msg := descriptor.Messages().Get(i)
-		if _, skip := mapFields[string(msg.Name())]; skip {
+		// Skip map entries by descriptor flag, not guessed name (see tsgen).
+		if msg.IsMapEntry() || core.IsAugmentMessage(msg) {
 			continue
+		}
+		// Nested messages bypass the top-level Generate checks; apply the
+		// same augment/duplicate/alias-reserve validation here.
+		if err := core.CheckAugmentTarget(g.allFiles, msg); err != nil {
+			return nil, err
+		}
+		if err := core.CheckDuplicatedFields(g.allFiles, msg); err != nil {
+			return nil, err
+		}
+		if err := core.CheckAliasReserve(g.allFiles, msg); err != nil {
+			return nil, err
 		}
 		content, err := g.generate(func() (map[string]any, error) {
 			return g.getMessageData(msg, level)
@@ -426,6 +689,23 @@ func (g *MessageGenerator) getNestedMessages(descriptor protoreflect.MessageDesc
 		if err != nil {
 			return nil, err
 		}
+		nested = append(nested, content)
+	}
+	for i := 0; i < descriptor.Enums().Len(); i++ {
+		enumDescriptor := descriptor.Enums().Get(i)
+		enumGen, err := NewEnumGenerator(descriptor.ParentFile())
+		if err != nil {
+			return nil, err
+		}
+		// Share the message imports so Enumeration<...> lands in this file.
+		enumGen.imports = g.imports
+		content, err := enumGen.Generate(enumDescriptor, "nested.enum")
+		if err != nil {
+			return nil, err
+		}
+		indent := strings.Repeat(" ", level*2)
+		re := regexp.MustCompile(`(?m)^(.+)$`)
+		content = re.ReplaceAllString(content, indent+"$1")
 		nested = append(nested, content)
 	}
 	return nested, nil

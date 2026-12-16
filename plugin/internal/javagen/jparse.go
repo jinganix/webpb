@@ -2,6 +2,7 @@ package javagen
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -110,7 +111,7 @@ func (p *annotationParser) parseAnnotation(s string) (string, error) {
 	if inner == "" {
 		return "@" + importedName + "()", nil
 	}
-	if !strings.Contains(inner, "=") {
+	if !containsTopLevelAssignment(inner) {
 		value, err := p.importAnnotationValue(strings.TrimSpace(inner))
 		if err != nil {
 			return "", err
@@ -138,6 +139,10 @@ func (p *annotationParser) importAnnotationValue(value string) (string, error) {
 	if trimmed == "" || strings.HasPrefix(trimmed, "\"") || strings.HasPrefix(trimmed, "'") {
 		return value, nil
 	}
+	if strings.HasPrefix(trimmed, "@") {
+		// Nested annotation value (@Outer(@Inner)): import Inner too.
+		return p.parseAnnotation(trimmed)
+	}
 	if strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
 		inner := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
 		if inner == "" {
@@ -163,26 +168,62 @@ func (p *annotationParser) importAnnotationValue(value string) (string, error) {
 	return value, nil
 }
 
+var (
+	javaHexFloatLiteral  = regexp.MustCompile(`^[+-]?0[xX]([0-9a-fA-F_]+(\.[0-9a-fA-F_]*)?|\.[0-9a-fA-F_]+)[pP][+-]?[0-9][0-9_]*[fFdD]?$`)
+	javaHexIntLiteral    = regexp.MustCompile(`^[+-]?0[xX][0-9a-fA-F_]+[lL]?$`)
+	javaBinaryIntLiteral = regexp.MustCompile(`^[+-]?0[bB][01_]+[lL]?$`)
+	javaDecimalLiteral   = regexp.MustCompile(`^[+-]?([0-9][0-9_]*(\.[0-9_]*)?([eE][+-]?[0-9][0-9_]*)?|\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?)[fFdDlL]?$`)
+)
+
 // isJavaNumericLiteral reports whether a value is a numeric literal
-// (e.g. 1, -3, 0.5, 1L, 2.0f) rather than a type reference.
+// (e.g. 1, -3, 0.5, 1L, 2.0f, 1.5e3, 0x1F) rather than a type
+// reference. The exponent/hex forms matter: an unrecognized literal
+// containing '.' (1.5e3) fell through to importName and failed
+// generation with "No import path found".
 func isJavaNumericLiteral(value string) bool {
-	stripped := strings.TrimRight(strings.TrimSpace(value), "LlFfDd")
-	if stripped == "" {
-		return false
+	trimmed := strings.TrimSpace(value)
+	return javaHexFloatLiteral.MatchString(trimmed) ||
+		javaHexIntLiteral.MatchString(trimmed) ||
+		javaBinaryIntLiteral.MatchString(trimmed) ||
+		javaDecimalLiteral.MatchString(trimmed)
+}
+
+// containsTopLevelAssignment reports whether s contains an '=' outside
+// string/char literals and brackets (a key = value pair). A positional
+// string argument such as @JsonProperty("a=b") must not be mistaken for a
+// pair and rewritten to "a = b".
+func containsTopLevelAssignment(s string) bool {
+	depth := 0
+	inString := false
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if inString {
+			if ch == '\\' && i+1 < len(s) {
+				i++
+				continue
+			}
+			if ch == quote {
+				inString = false
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			inString = true
+			quote = ch
+		case '(', '{', '[', '<':
+			depth++
+		case ')', '}', ']', '>':
+			depth--
+		case '=':
+			if depth == 0 {
+				return true
+			}
+		}
 	}
-	for i, r := range stripped {
-		if r >= '0' && r <= '9' {
-			continue
-		}
-		if r == '.' || r == '_' {
-			continue
-		}
-		if (r == '-' || r == '+') && i == 0 {
-			continue
-		}
-		return false
-	}
-	return true
+	return false
 }
 
 func parseAnnotationName(s string) (string, string, error) {

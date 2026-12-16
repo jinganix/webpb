@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly PROTOC_VERSION="${1:-36.2}"
+readonly PROTOC_VERSION="${1:-37.0}"
 
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64)
@@ -31,6 +31,15 @@ readonly url="https://github.com/protocolbuffers/protobuf/releases/download/v${P
 
 mkdir -p "${install_dir}"
 curl -fsSL "${url}" -o "${archive_path}"
-unzip -qo "${archive_path}" -d "${install_dir}"
+case "$(uname -s)" in
+  MINGW64_NT-* | MSYS_NT-*)
+    # GitHub's Windows runners no longer ship unzip in Git Bash.
+    powershell.exe -NoProfile -Command \
+      "Expand-Archive -Force -LiteralPath '$(cygpath -w "${archive_path}")' -DestinationPath '$(cygpath -w "${install_dir}")'"
+    ;;
+  *)
+    unzip -qo "${archive_path}" -d "${install_dir}"
+    ;;
+esac
 echo "${install_dir}/bin" >> "${GITHUB_PATH}"
 "${install_dir}/bin/protoc" --version

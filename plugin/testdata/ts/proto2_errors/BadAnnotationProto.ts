@@ -39,6 +39,6 @@ export class BadAnnotation implements IBadAnnotation, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

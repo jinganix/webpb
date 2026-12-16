@@ -48,7 +48,7 @@ export class OptionalPresence implements IOptionalPresence, Webpb.WebpbMessage {
         class: "OptionalPresence",
         context: "/test",
         method: "GET",
-        path: `/optional-presence/${p?.status}`,
+        path: `/optional-presence/${Webpb.encodePathSegment(this.status)}`,
       }) as Webpb.WebpbMeta;
   }
 
@@ -61,6 +61,6 @@ export class OptionalPresence implements IOptionalPresence, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

@@ -3,9 +3,9 @@ package core
 import (
 	"testing"
 
+	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
-	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
 )
 
 func TestParseOptsFromUnknownReturnsDefaultWhenNoMatch(t *testing.T) {

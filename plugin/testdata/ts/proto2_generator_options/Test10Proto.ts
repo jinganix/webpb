@@ -37,6 +37,6 @@ export class Test10 implements ITest10, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

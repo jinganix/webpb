@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { bundledProtoInclude, packageRoot } from "./package-root.js";
 import { GENERATE_HELP, parseGenerateArgs } from "./parse-args.js";
 import { resolveProtocPlugin } from "./resolve-protoc-plugin.js";
@@ -41,6 +42,18 @@ export async function runGenerate(
   if (parsed.webpbProto) {
     includeDirs.unshift(bundledProtoInclude(root));
   }
+  // protoc requires every input file to reside under a -I root, and
+  // rejects files beside the invocation when the bundled include above
+  // is the only root (plain protoc accepts them). Add each file's own
+  // directory plus the cwd so `webpb generate -o out a.proto` and
+  // absolute file paths work without a manual -I; the cwd root also
+  // keeps imports written as cwd-relative paths ("protos/b.proto")
+  // resolvable when a per-file directory root matched first.
+  for (const protoFile of parsed.protoFiles) {
+    includeDirs.push(dirname(protoFile));
+  }
+  includeDirs.push(".");
+  const uniqueIncludes = [...new Set(includeDirs)];
 
   mkdirSync(parsed.out, { recursive: true });
 
@@ -54,7 +67,7 @@ export async function runGenerate(
   });
 
   const args = [
-    ...includeDirs.flatMap((dir) => ["-I", protocPath(dir)]),
+    ...uniqueIncludes.flatMap((dir) => ["-I", protocPath(dir)]),
     `--plugin=protoc-gen-ts=${protocPath(pluginBin)}`,
     `--ts_out=${protocPath(parsed.out)}`,
     ...parsed.protoFiles.map(protocPath),

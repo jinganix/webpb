@@ -39,6 +39,6 @@ export class AliasSkip implements IAliasSkip, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

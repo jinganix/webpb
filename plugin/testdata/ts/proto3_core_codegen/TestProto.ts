@@ -71,9 +71,9 @@ export class Test1 implements ITest1, Webpb.WebpbMessage {
         method: "GET",
         path: `/test${Webpb.query("?", {
           a: "123",
-          b: p?.test1,
+          b: this.test1,
           c: "321",
-          d: p?.test2,
+          d: this.test2,
           e: "456",
         })}`,
       }) as Webpb.WebpbMeta;
@@ -88,11 +88,11 @@ export class Test1 implements ITest1, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface ITest2 extends IAbstractClass {
+export interface ITest2 {
   test1?: string | null;
   test2?: string | null;
   test3?: ITest6 | null;
@@ -122,10 +122,10 @@ export class Test2 extends AbstractClass implements ITest2, Webpb.WebpbMessage {
         class: "Test2",
         context: "/test",
         method: "GET",
-        path: `/test/${p?.test2}${Webpb.query("?", {
-          data1: Webpb.getter(p, "test3.test1"),
-          data2: Webpb.getter(p, "test3.test2"),
-          id: p?.test1,
+        path: `/test/${Webpb.encodePathSegment(this.test2)}${Webpb.query("?", {
+          data1: Webpb.getter(this, "test3.test1"),
+          data2: Webpb.getter(this, "test3.test2"),
+          id: this.test1,
         })}`,
       }) as Webpb.WebpbMeta;
   }
@@ -135,10 +135,12 @@ export class Test2 extends AbstractClass implements ITest2, Webpb.WebpbMessage {
   }
 
   static fromAlias(data?: unknown): Test2 {
-    const p = data as Record<string, unknown>;
+    const p = Webpb.toAlias(data, {}) as Record<string, unknown>;
     p?.test3 && (p.test3 = Test6.fromAlias(p.test3));
     p?.test4 && (p.test4 = Webpb.mapValues(p.test4, (x) => Test1.fromAlias(x)));
-    return Object.assign(new Test2(), p);
+    const result = new Test2();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
@@ -185,14 +187,17 @@ export class Test4 implements ITest4, Webpb.WebpbMessage {
       aliasTest1: "test1",
       aliasTest2: "test2",
     }) as Record<string, unknown>;
-    return Object.assign(new Test4(), p);
+    const result = new Test4();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {
+    const p = Webpb.toAlias(this, {
       test1: "aliasTest1",
       test2: "aliasTest2",
-    });
+    }) as Record<string, unknown>;
+    return p;
   }
 }
 
@@ -231,7 +236,7 @@ export class Test6 implements ITest6, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -285,14 +290,7 @@ export class Test implements ITest, Webpb.WebpbMessage {
   static PATH = "/test/{test1}";
 
   protected constructor(p?: ITest) {
-    Webpb.assign(p, this, ["test1", "test9"]);
-    p?.test2 && (this.test2 = IncludeProto.Message.create(p.test2));
-    p?.test4 && (this.test4 = Test4.create(p.test4));
-    p?.test6 &&
-      (this.test6 = Webpb.mapValues(p.test6, (x) =>
-        IncludeProto.Message.create(x),
-      ));
-    p?.test8 && (this.test8 = Test.NestedTest.create(p.test8));
+    Webpb.assign(p, this, ["test9"]);
     p?.test11 &&
       (this.test11 = p.test11.map((x) => IncludeProto.Message.create(x)));
     p?.test12 && (this.test12 = IncludeProto.Message.Nested.create(p.test12));
@@ -300,12 +298,19 @@ export class Test implements ITest, Webpb.WebpbMessage {
       (this.test13 = p.test13.map((x) => Include2Proto.Message.create(x)));
     p?.test14 && (this.test14 = Include2Proto.Message.Nested.create(p.test14));
     p?.test17 && (this.test17 = Test.Test17.create(p.test17));
+    p?.test2 && (this.test2 = IncludeProto.Message.create(p.test2));
+    p?.test4 && (this.test4 = Test4.create(p.test4));
+    p?.test6 &&
+      (this.test6 = Webpb.mapValues(p.test6, (x) =>
+        IncludeProto.Message.create(x),
+      ));
+    p?.test8 && (this.test8 = Test.NestedTest.create(p.test8));
     this.webpbMeta = () =>
       ({
         class: "Test",
         context: "/test",
         method: "GET",
-        path: `/test/${p?.test1}`,
+        path: `/test/${Webpb.encodePathSegment(this.test1)}`,
       }) as Webpb.WebpbMeta;
   }
 
@@ -314,7 +319,7 @@ export class Test implements ITest, Webpb.WebpbMessage {
   }
 
   static fromAlias(data?: unknown): Test {
-    const p = data as Record<string, unknown>;
+    const p = Webpb.toAlias(data, {}) as Record<string, unknown>;
     p?.test11 &&
       (p.test11 = (p.test11 as Webpb.WebpbMessage[]).map((x) =>
         IncludeProto.Message.fromAlias(x),
@@ -333,11 +338,16 @@ export class Test implements ITest, Webpb.WebpbMessage {
         IncludeProto.Message.fromAlias(x),
       ));
     p?.test8 && (p.test8 = Test.NestedTest.fromAlias(p.test8));
-    return Object.assign(new Test(), p);
+    p?.test16 != null && (p.test16 = Webpb.bytesFromAlias(p.test16));
+    const result = new Test();
+    Webpb.assign(p, result, ["test9"]);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {});
+    const p = Webpb.toAlias(this, {}) as Record<string, unknown>;
+    p.test16 != null && (p.test16 = Webpb.bytesToAlias(p.test16));
+    return p;
   }
 }
 
@@ -362,7 +372,7 @@ export namespace Test {
           class: "NestedTest",
           context: "/test",
           method: "GET",
-          path: `/test/nested/${p?.test1}`,
+          path: `/test/nested/${Webpb.encodePathSegment(this.test1)}`,
         }) as Webpb.WebpbMeta;
     }
 
@@ -375,7 +385,7 @@ export namespace Test {
     }
 
     toWebpbAlias(): unknown {
-      return this;
+      return Webpb.toAlias(this, {});
     }
   }
 
@@ -412,7 +422,7 @@ export namespace Test {
     }
 
     toWebpbAlias(): unknown {
-      return this;
+      return Webpb.toAlias(this, {});
     }
   }
 }

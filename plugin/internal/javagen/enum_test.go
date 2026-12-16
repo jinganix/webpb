@@ -1,10 +1,15 @@
 package javagen
 
 import (
+	"strings"
 	"testing"
 
 	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
 	"github.com/jinganix/webpb/plugin/internal/testutil"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 func TestEnumGeneratorGenerate(t *testing.T) {
@@ -222,5 +227,94 @@ func TestEnumGeneratorGenerateFromEnumerationDump(t *testing.T) {
 				t.Fatalf("Generate %s: %v", enum.Name(), err)
 			}
 		}
+	}
+}
+
+func TestEnumGeneratorAllowAliasDedupesSwitchCases(t *testing.T) {
+	protoFile := &descriptorpb.FileDescriptorProto{
+		Name:    proto.String("Status.proto"),
+		Package: proto.String("statusproto"),
+		Syntax:  proto.String("proto3"),
+		Options: &descriptorpb.FileOptions{JavaPackage: proto.String("statusproto")},
+		EnumType: []*descriptorpb.EnumDescriptorProto{
+			{
+				Name:    proto.String("Status"),
+				Options: &descriptorpb.EnumOptions{AllowAlias: proto.Bool(true)},
+				Value: []*descriptorpb.EnumValueDescriptorProto{
+					{Name: proto.String("STATUS_UNSPECIFIED"), Number: proto.Int32(0)},
+					{Name: proto.String("STATUS_UNKNOWN"), Number: proto.Int32(0)},
+					{Name: proto.String("STATUS_ON"), Number: proto.Int32(1)},
+				},
+			},
+		},
+	}
+	fd, err := protodesc.NewFile(protoFile, nil)
+	if err != nil {
+		t.Fatalf("build descriptor: %v", err)
+	}
+	generator, err := NewEnumGenerator(fd)
+	if err != nil {
+		t.Fatalf("NewEnumGenerator: %v", err)
+	}
+	content, err := generator.Generate(fd.Enums().Get(0), "enum")
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if strings.Count(content, "case 0:") != 1 {
+		t.Fatalf("expected exactly one switch case for value 0 (duplicate labels do not compile)\\n%s", content)
+	}
+	if !strings.Contains(content, "STATUS_UNKNOWN(0)") {
+		t.Fatalf("expected alias constant retained\\n%s", content)
+	}
+}
+
+func TestMessageGeneratorNestedEnum(t *testing.T) {
+	protoFile := &descriptorpb.FileDescriptorProto{
+		Name:    proto.String("N.proto"),
+		Package: proto.String("nestproto"),
+		Syntax:  proto.String("proto3"),
+		Options: &descriptorpb.FileOptions{JavaPackage: proto.String("nestproto")},
+		MessageType: []*descriptorpb.DescriptorProto{
+			{
+				Name: proto.String("M"),
+				EnumType: []*descriptorpb.EnumDescriptorProto{
+					{
+						Name: proto.String("Kind"),
+						Value: []*descriptorpb.EnumValueDescriptorProto{
+							{Name: proto.String("KIND_UNSPECIFIED"), Number: proto.Int32(0)},
+							{Name: proto.String("KIND_A"), Number: proto.Int32(1)},
+						},
+					},
+				},
+				Field: []*descriptorpb.FieldDescriptorProto{
+					{
+						Name:     proto.String("kind"),
+						Number:   proto.Int32(1),
+						Label:    descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+						Type:     descriptorpb.FieldDescriptorProto_TYPE_ENUM.Enum(),
+						TypeName: proto.String(".nestproto.M.Kind"),
+						JsonName: proto.String("kind"),
+					},
+				},
+			},
+		},
+	}
+	fd, err := protodesc.NewFile(protoFile, nil)
+	if err != nil {
+		t.Fatalf("build descriptor: %v", err)
+	}
+	gen, err := NewMessageGenerator(fd, []protoreflect.FileDescriptor{fd})
+	if err != nil {
+		t.Fatalf("NewMessageGenerator: %v", err)
+	}
+	content, err := gen.Generate(fd.Messages().Get(0))
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if !strings.Contains(content, "public enum Kind") {
+		t.Fatalf("expected nested enum Kind in message output\\n%s", content)
+	}
+	if !strings.Contains(content, "M.Kind kind") {
+		t.Fatalf("expected field typed M.Kind\\n%s", content)
 	}
 }

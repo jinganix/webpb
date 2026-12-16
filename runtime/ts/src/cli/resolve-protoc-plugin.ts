@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -21,13 +28,15 @@ function defaultWebpbVersion(
   root: string,
   versionOverride: string | undefined,
 ): string {
-  if (process.env.WEBPB_VERSION) {
-    return process.env.WEBPB_VERSION;
-  }
-  if (versionOverride) {
-    return versionOverride;
-  }
-  return readPackageVersion(root);
+  // The explicit --webpb-version flag wins over the environment,
+  // mirroring resolveProtoc's protobuf version precedence; env
+  // first made the flag silently ignored whenever WEBPB_VERSION
+  // was set in the shell.
+  const version =
+    versionOverride || process.env.WEBPB_VERSION || readPackageVersion(root);
+  // Release tags are written v-prefixed (v1.2.3); accepting that form
+  // here keeps the download URL (…/download/v${version}/…) singular.
+  return version.replace(/^v(?=\d)/, "");
 }
 
 export function cachePluginPath(version: string): string {
@@ -58,10 +67,19 @@ export async function downloadReleaseBinary(
   if (!response.body) {
     throw new Error(`Failed to download ${url}: empty response body`);
   }
-  await pipeline(response.body, createWriteStream(destination));
-  if (platform !== "win32") {
-    chmodSync(destination, 0o755);
+  // Download to a temp file and rename on success: a partial file left at
+  // the cache destination would be trusted by existsSync on the next run.
+  const tempPath = `${destination}.tmp-${process.pid}`;
+  try {
+    await pipeline(response.body, createWriteStream(tempPath));
+  } catch (error) {
+    rmSync(tempPath, { force: true });
+    throw error;
   }
+  if (platform !== "win32") {
+    chmodSync(tempPath, 0o755);
+  }
+  renameSync(tempPath, destination);
 }
 
 export function findPluginDir(root: string): string | undefined {

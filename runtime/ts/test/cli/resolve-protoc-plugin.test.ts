@@ -5,6 +5,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,6 +44,8 @@ vi.mock("node:fs", async (importOriginal) => {
     chmodSync: vi.fn(),
     createWriteStream: vi.fn(),
     existsSync: vi.fn(),
+    renameSync: vi.fn(),
+    rmSync: vi.fn(),
   };
 });
 
@@ -90,6 +94,20 @@ describe("downloadReleaseBinary", () => {
     expect(fetch).toHaveBeenCalled();
     expect(pipeline).toHaveBeenCalled();
     expect(chmodSync).toHaveBeenCalled();
+  });
+
+  it("should remove the temp file and not rename when the download fails", async () => {
+    vi.mocked(pipeline).mockRejectedValue(new Error("connection reset"));
+
+    await expect(
+      downloadReleaseBinary("1.0.0", "/tmp/plugin"),
+    ).rejects.toThrow("connection reset");
+
+    expect(rmSync).toHaveBeenCalledWith(
+      expect.stringContaining("/tmp/plugin.tmp-"),
+      { force: true },
+    );
+    expect(renameSync).not.toHaveBeenCalled();
   });
 
   it("should throw when response is not ok", async () => {
@@ -350,12 +368,22 @@ describe("resolveProtocPlugin", () => {
     await expect(resolveProtocPlugin(runtimeTs)).resolves.toBe(rebuiltPlugin);
   });
 
-  it("should use webpbVersion option when resolving download version", async () => {
+  it("should use WEBPB_VERSION env when no option is given", async () => {
     process.env.WEBPB_VERSION = "9.8.7";
     const cached = cachePluginPath("9.8.7");
     vi.mocked(existsSync).mockImplementation((path) => String(path) === cached);
 
     await expect(resolveProtocPlugin(tempRoot)).resolves.toBe(cached);
+  });
+
+  it("should prefer the webpbVersion option over WEBPB_VERSION env", async () => {
+    process.env.WEBPB_VERSION = "9.8.7";
+    const cached = cachePluginPath("3.2.1");
+    vi.mocked(existsSync).mockImplementation((path) => String(path) === cached);
+
+    await expect(
+      resolveProtocPlugin(tempRoot, { webpbVersion: "3.2.1" }),
+    ).resolves.toBe(cached);
   });
 
   it("should use webpbVersion option when resolving download version", async () => {
@@ -364,6 +392,15 @@ describe("resolveProtocPlugin", () => {
 
     await expect(
       resolveProtocPlugin(tempRoot, { webpbVersion: "3.2.1" }),
+    ).resolves.toBe(cached);
+  });
+
+  it("should strip a leading v from the configured webpb version", async () => {
+    const cached = cachePluginPath("3.2.1");
+    vi.mocked(existsSync).mockImplementation((path) => String(path) === cached);
+
+    await expect(
+      resolveProtocPlugin(tempRoot, { webpbVersion: "v3.2.1" }),
     ).resolves.toBe(cached);
   });
 

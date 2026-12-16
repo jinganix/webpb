@@ -11,7 +11,7 @@ export default defineConfig({
   base: "./",
   build: {
     lib: {
-      entry: path.resolve(__dirname, "src/index.ts"),
+      entry: path.resolve(import.meta.dirname, "src/index.ts"),
       fileName: (format) => FORMATS[format],
       formats: Object.keys(FORMATS) as LibraryFormats[],
       name: "webpb",

@@ -6,6 +6,8 @@ package webpbpb
 
 import (
 	"fmt"
+	webpb "github.com/jinganix/webpb/runtime/go"
+	anypb "google.golang.org/protobuf/types/known/anypb"
 )
 
 type Test3 string
@@ -27,7 +29,7 @@ const (
 const (
 	Test1Class   = "Test1"
 	Test1Method  = "GET"
-	Test1Context = "test"
+	Test1Context = "/test"
 )
 
 type Test1 struct {
@@ -43,13 +45,13 @@ func (m *Test1) WebpbClass() string   { return Test1Class }
 func (m *Test1) WebpbMethod() string  { return Test1Method }
 func (m *Test1) WebpbContext() string { return Test1Context }
 func (m *Test1) WebpbPath() string {
-	return fmt.Sprintf("/test?a=123&b=%v&c=321&d=%v&e=456", m.Test1, m.Test2)
+	return "/test" + webpb.JoinQuery("?", "a=123", webpb.QuerySegment("b", m.Test1), "c=321", webpb.QuerySegment("d", m.Test2), "e=456")
 }
 
 const (
 	Test2Class   = "Test2"
 	Test2Method  = "GET"
-	Test2Context = "test"
+	Test2Context = "/test"
 )
 
 type Test2 struct {
@@ -67,7 +69,7 @@ func (m *Test2) WebpbClass() string   { return Test2Class }
 func (m *Test2) WebpbMethod() string  { return Test2Method }
 func (m *Test2) WebpbContext() string { return Test2Context }
 func (m *Test2) WebpbPath() string {
-	return fmt.Sprintf("/test/%v?id=%v&data1=%v&data2=%v", m.Test2, m.Test1, m.Test3.Test1, m.Test3.Test2)
+	return fmt.Sprintf("/test/%v", webpb.PathValue(m.Test2)) + webpb.JoinQuery("?", webpb.QuerySegment("id", m.Test1), webpb.QuerySegment("data1", webpb.PathFieldValue(m, "Test3.Test1")), webpb.QuerySegment("data2", webpb.PathFieldValue(m, "Test3.Test2")))
 }
 
 const (
@@ -115,7 +117,7 @@ func (m *Test6) WebpbPath() string    { return "" }
 const (
 	TestClass   = "Test"
 	TestMethod  = "GET"
-	TestContext = "test"
+	TestContext = "/test"
 )
 
 type Test struct {
@@ -125,13 +127,13 @@ type Test struct {
 	Test4  *Test4             `webpb:"test4" json:"test4"`
 	Test5  map[int64]int32    `webpb:"test5" json:"test5"`
 	Test6  map[int32]*Message `webpb:"test6" json:"test6"`
-	Test7  *Any               `webpb:"test7" json:"test7"`
+	Test7  *anypb.Any         `webpb:"test7" json:"test7"`
 	Test8  *Test_NestedTest   `webpb:"test8" json:"test8"`
 	Test10 int64              `webpb:"test10" json:"test10"`
 	Test11 []*Message         `webpb:"test11" json:"test11"`
-	Test12 *Nested            `webpb:"test12" json:"test12"`
+	Test12 *Message_Nested    `webpb:"test12" json:"test12"`
 	Test13 []*Message         `webpb:"test13" json:"test13"`
-	Test14 *Nested            `webpb:"test14" json:"test14"`
+	Test14 *Message_Nested    `webpb:"test14" json:"test14"`
 	Test15 string             `webpb:"test15" json:"test15"`
 	Test16 []byte             `webpb:"test16" json:"test16"`
 	Test17 *Test_Test17       `webpb:"test17" json:"test17"`
@@ -146,12 +148,12 @@ func NewTest() *Test {
 func (m *Test) WebpbClass() string   { return TestClass }
 func (m *Test) WebpbMethod() string  { return TestMethod }
 func (m *Test) WebpbContext() string { return TestContext }
-func (m *Test) WebpbPath() string    { return fmt.Sprintf("/test/%v", m.Test1) }
+func (m *Test) WebpbPath() string    { return fmt.Sprintf("/test/%v", webpb.PathValue(m.Test1)) }
 
 const (
 	Test_NestedTestClass   = "NestedTest"
 	Test_NestedTestMethod  = "GET"
-	Test_NestedTestContext = "test"
+	Test_NestedTestContext = "/test"
 )
 
 type Test_NestedTest struct {
@@ -165,7 +167,9 @@ func NewTest_NestedTest() *Test_NestedTest {
 func (m *Test_NestedTest) WebpbClass() string   { return Test_NestedTestClass }
 func (m *Test_NestedTest) WebpbMethod() string  { return Test_NestedTestMethod }
 func (m *Test_NestedTest) WebpbContext() string { return Test_NestedTestContext }
-func (m *Test_NestedTest) WebpbPath() string    { return fmt.Sprintf("/test/nested/%v", m.Test1) }
+func (m *Test_NestedTest) WebpbPath() string {
+	return fmt.Sprintf("/test/nested/%v", webpb.PathValue(m.Test1))
+}
 
 const (
 	Test_Test17Class   = "Test17"

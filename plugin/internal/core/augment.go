@@ -39,7 +39,7 @@ func FindAugmentMessages(all []protoreflect.FileDescriptor, msg protoreflect.Mes
 		if augmentOf == "" {
 			continue
 		}
-		target := ResolveMessage(all, augmentOf)
+		target := ResolveMessagePreferFile(all, candidate, augmentOf)
 		if target == nil || target.FullName() != msg.FullName() {
 			continue
 		}
@@ -103,7 +103,7 @@ func CheckAugmentMessage(all []protoreflect.FileDescriptor, msg protoreflect.Mes
 	if opts.GetAliasReserve() != 0 || opts.GetOpen() || opts.GetFieldReserve() != 0 {
 		return fmt.Errorf("augment message `%s` must not set alias_reserve/open/field_reserve", msg.FullName())
 	}
-	target := ResolveMessage(all, augmentOf)
+	target := ResolveMessagePreferFile(all, msg, augmentOf)
 	if target == nil {
 		return fmt.Errorf("augment message `%s` targets unknown message `%s`", msg.FullName(), augmentOf)
 	}
@@ -150,10 +150,24 @@ func CheckAugmentTarget(all []protoreflect.FileDescriptor, msg protoreflect.Mess
 	return nil
 }
 
+// collectTopLevelMessages collects every message in the file set,
+// including nested ones: an augment_of message may be nested inside
+// another message, and its fields must still merge into the target.
 func collectTopLevelMessages(all []protoreflect.FileDescriptor) []protoreflect.MessageDescriptor {
 	var messages []protoreflect.MessageDescriptor
 	seen := map[protoreflect.FullName]struct{}{}
 	visited := map[string]struct{}{}
+	var collectNested func(msg protoreflect.MessageDescriptor)
+	collectNested = func(msg protoreflect.MessageDescriptor) {
+		if _, ok := seen[msg.FullName()]; ok {
+			return
+		}
+		seen[msg.FullName()] = struct{}{}
+		messages = append(messages, msg)
+		for i := 0; i < msg.Messages().Len(); i++ {
+			collectNested(msg.Messages().Get(i))
+		}
+	}
 	var walk func(protoreflect.FileDescriptor)
 	walk = func(fd protoreflect.FileDescriptor) {
 		if fd == nil {
@@ -164,12 +178,7 @@ func collectTopLevelMessages(all []protoreflect.FileDescriptor) []protoreflect.M
 		}
 		visited[fd.Path()] = struct{}{}
 		for i := 0; i < fd.Messages().Len(); i++ {
-			msg := fd.Messages().Get(i)
-			if _, ok := seen[msg.FullName()]; ok {
-				continue
-			}
-			seen[msg.FullName()] = struct{}{}
-			messages = append(messages, msg)
+			collectNested(fd.Messages().Get(i))
 		}
 		for i := 0; i < fd.Imports().Len(); i++ {
 			walk(fd.Imports().Get(i).FileDescriptor)

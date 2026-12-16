@@ -3,13 +3,15 @@ package core_test
 import (
 	"testing"
 
+	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
 	"github.com/jinganix/webpb/plugin/internal/commons"
 	"github.com/jinganix/webpb/plugin/internal/core"
 	"github.com/jinganix/webpb/plugin/internal/testutil"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	pluginpb "google.golang.org/protobuf/types/pluginpb"
 	"google.golang.org/protobuf/types/descriptorpb"
+	pluginpb "google.golang.org/protobuf/types/pluginpb"
 )
 
 func TestResolveHelpers(t *testing.T) {
@@ -380,5 +382,60 @@ func TestValidationReturnsError(t *testing.T) {
 	}
 	if err := core.Validation(group, msg, ctx.Descriptors); err == nil {
 		t.Fatal("expected validation error")
+	}
+}
+
+func TestGetExtendedMessagesExtendsCycleTerminates(t *testing.T) {
+	opts := func(extends string) *descriptorpb.MessageOptions {
+		options := &descriptorpb.MessageOptions{}
+		proto.SetExtension(options, webpb.E_MOpts, &webpb.MessageOpts{
+			Opt: &webpb.OptMessageOpts{Extends: proto.String(extends)},
+		})
+		return options
+	}
+	protoFile := &descriptorpb.FileDescriptorProto{
+		Name:    proto.String("cycle/cycle.proto"),
+		Package: proto.String("cycle"),
+		Syntax:  proto.String("proto2"),
+		MessageType: []*descriptorpb.DescriptorProto{
+			{Name: proto.String("A"), Options: opts("B")},
+			{Name: proto.String("B"), Options: opts("A")},
+			{Name: proto.String("SelfRef"), Options: opts("SelfRef")},
+		},
+	}
+	fd, err := protodesc.NewFile(protoFile, nil)
+	if err != nil {
+		t.Fatalf("build descriptor: %v", err)
+	}
+	// Without the cycle guard both calls hang forever.
+	extended := core.GetExtendedMessages(fd.Messages().Get(0))
+	if len(extended) != 1 || string(extended[0].Name()) != "B" {
+		t.Fatalf("cycle A->B->A extended = %v, want [B]", extended)
+	}
+	self := core.GetExtendedMessages(fd.Messages().Get(2))
+	if len(self) != 0 {
+		t.Fatalf("self-extends extended = %v, want []", self)
+	}
+}
+
+func TestValidationAcceptsInheritedAccessorAcrossFiles(t *testing.T) {
+	ctx, err := testutil.CreateContext("proto3_message_extends")
+	if err != nil {
+		t.Fatalf("create context: %v", err)
+	}
+	child := core.ResolveMessage(ctx.Descriptors, "Main2")
+	if child == nil {
+		t.Fatal("expected Main2 descriptor")
+	}
+	group, err := commons.Of("/x/{foo_1}")
+	if err != nil {
+		t.Fatalf("commons.Of: %v", err)
+	}
+	if err := core.Validation(group, child, ctx.Descriptors); err != nil {
+		t.Fatalf("inherited field foo_1 should validate across files: %v", err)
+	}
+	bad, _ := commons.Of("/x/{missing}")
+	if err := core.Validation(bad, child, ctx.Descriptors); err == nil {
+		t.Fatal("expected validation error for missing accessor")
 	}
 }

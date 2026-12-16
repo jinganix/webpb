@@ -136,7 +136,7 @@ func TestQuery(t *testing.T) {
 		"ids": []string{"1", "2"},
 		"map": map[string]string{"k": "v"},
 	})
-	want := "?a=b%20c&ids=1%2C2&map=k%2Cv"
+	want := "?a=b%20c&ids=1&ids=2&map=k%2Cv"
 	if got != want {
 		t.Fatalf("query mismatch\nwant %s\ngot  %s", want, got)
 	}

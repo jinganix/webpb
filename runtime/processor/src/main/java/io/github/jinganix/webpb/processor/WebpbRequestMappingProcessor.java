@@ -18,7 +18,6 @@
 
 package io.github.jinganix.webpb.processor;
 
-import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symbol.TypeSymbol;
 import com.sun.tools.javac.code.Symbol.VarSymbol;
 import com.sun.tools.javac.tree.JCTree;
@@ -27,6 +26,8 @@ import com.sun.tools.javac.tree.JCTree.JCCompilationUnit;
 import com.sun.tools.javac.tree.JCTree.JCExpression;
 import com.sun.tools.javac.tree.JCTree.JCMethodDecl;
 import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Set;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.SourceVersion;
@@ -37,6 +38,9 @@ import javax.lang.model.SourceVersion;
 public class WebpbRequestMappingProcessor extends AbstractWebpbMappingProcessor {
 
   private static final String SPRING_WEB_BIND = "org.springframework.web.bind.annotation";
+
+  private static final Set<String> REQUEST_METHODS =
+      Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE");
 
   @Override
   protected String sourceAnnotationName() {
@@ -59,23 +63,45 @@ public class WebpbRequestMappingProcessor extends AbstractWebpbMappingProcessor 
   @Override
   protected void enrichFromMessage(
       JCCompilationUnit unit, TypeSymbol messageSymbol, ArrayList<JCExpression> args) {
-    for (Symbol element : messageSymbol.getEnclosedElements()) {
-      if (!(element instanceof VarSymbol varSymbol)) {
-        continue;
+    // WEBPB_METHOD may be inherited from a superclass/interface when the
+    // parameter is a hand-written subclass of a generated message.
+    // An explicit user method wins over the message method, like an
+    // explicit path wins below: appending the message method anyway
+    // would emit a duplicate annotation attribute that does not compile.
+    VarSymbol varSymbol =
+        hasExplicitMethod(args)
+            ? null
+            : findInheritedConstantField(messageSymbol, Const.WEBPB_METHOD);
+    if (varSymbol != null) {
+      Object method = varSymbol.getConstValue();
+      // Generators emit "" when the proto message sets no method; that
+      // is unset (no method restriction), not an unknown method.
+      if (method != null
+          && !method.toString().isEmpty()
+          && !REQUEST_METHODS.contains(method.toString().toUpperCase(Locale.ROOT))) {
+        // Splicing an arbitrary token into RequestMethod.<METHOD>
+        // would emit uncompilable code (e.g. "GE T" or a custom
+        // method with no Spring constant); fail with a clear error.
+        logError(
+            "Unknown HTTP method \""
+                + method
+                + "\" in "
+                + messageSymbol.getSimpleName()
+                + ": must be one of GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, TRACE");
+        return;
       }
-      if (Const.WEBPB_METHOD.equals(varSymbol.getSimpleName().toString())) {
-        Object method = varSymbol.getConstValue();
-        if (method != null) {
-          args.add(
-              treeMaker()
-                  .Assign(
-                      treeMaker().Ident(names().fromString("method")),
-                      treeMaker()
-                          .Select(
-                              treeMaker().Ident(names().fromString("RequestMethod")),
-                              names().fromString(method.toString()))));
-          addImport(unit, SPRING_WEB_BIND, "RequestMethod");
-        }
+      if (method != null && !method.toString().isEmpty()) {
+        args.add(
+            treeMaker()
+                .Assign(
+                    treeMaker().Ident(names().fromString("method")),
+                    treeMaker()
+                        .Select(
+                            treeMaker().Ident(names().fromString("RequestMethod")),
+                            // RequestMethod constants are uppercase; a
+                            // hand-written "get" would not compile.
+                            names().fromString(method.toString().toUpperCase(Locale.ROOT)))));
+        addImport(unit, SPRING_WEB_BIND, "RequestMethod");
       }
     }
     if (hasExplicitValueOrPath(args)) {
@@ -90,6 +116,17 @@ public class WebpbRequestMappingProcessor extends AbstractWebpbMappingProcessor 
           treeMaker()
               .Assign(treeMaker().Ident(names().fromString("path")), treeMaker().Literal(path)));
     }
+  }
+
+  private static boolean hasExplicitMethod(ArrayList<JCExpression> args) {
+    for (JCExpression arg : args) {
+      if (arg instanceof JCTree.JCAssign assign
+          && assign.lhs instanceof JCTree.JCIdent ident
+          && "method".equals(ident.name.toString())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean hasExplicitValueOrPath(ArrayList<JCExpression> args) {

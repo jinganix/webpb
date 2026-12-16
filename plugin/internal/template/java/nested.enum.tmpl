@@ -1,0 +1,26 @@
+{{range $i, $a := .msgAnnos}}{{$a}}
+{{end}}public enum {{.className}}{{if hasContent .implements}} implements{{range $i, $impl := .implements}}{{if $i}}, {{else}} {{end}}{{$impl}}{{end}}{{end}} {
+
+{{range $i, $enum := .enums}}  {{$enum.name}}({{$enum.value}}){{if not (last $i $.enums)}},
+{{else}};{{end}}{{end}}
+
+  private {{.valueType}} value;
+
+  {{.className}}({{.valueType}} value) {
+    this.value = value;
+  }
+
+  public static {{.className}} fromValue({{.valueType}} value) {
+    switch (value) {
+{{range .valueCases}}    case {{.value}}:
+      return {{.name}};
+{{end}}    default:
+      return null;
+    }
+  }
+
+  @Override
+  public {{.valueType}} getValue() {
+    return this.value;
+  }
+}

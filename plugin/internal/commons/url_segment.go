@@ -25,11 +25,6 @@ func NewUrlSegment(prefix, key, value string) UrlSegment {
 	}
 }
 
-// IsQuery reports whether the segment is in the query string.
-func (s UrlSegment) IsQuery() bool {
-	return s.key != ""
-}
-
 // IsAccessor reports whether the segment is a path accessor.
 func (s UrlSegment) IsAccessor() bool {
 	return s.accessor

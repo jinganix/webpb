@@ -3,8 +3,6 @@ export type Constructor<T> = {
   fromAlias(data?: unknown): T;
 };
 
-type AnyObject = Record<string | number, unknown>;
-
 export interface WebpbMessage {
   webpbMeta(): WebpbMeta;
 
@@ -190,13 +188,31 @@ export function getter(data: unknown, path: string): unknown {
     if (isUnsafeKey(key)) {
       return null;
     }
-    if (!isObject(current)) {
-      return null;
+    // Arrays index by numeric segment and Maps by string key, matching
+    // the Go Getter slice/map traversal; other non-objects stop here.
+    if (Array.isArray(current)) {
+      if (!/^\d+$/.test(key)) {
+        return null;
+      }
+      const index = Number(key);
+      if (index >= current.length) {
+        return null;
+      }
+      current = current[index];
+    } else if (current instanceof Map) {
+      if (!current.has(key)) {
+        return null;
+      }
+      current = current.get(key);
+    } else {
+      if (!isObject(current)) {
+        return null;
+      }
+      if (!Object.prototype.hasOwnProperty.call(current, key)) {
+        return null;
+      }
+      current = current[key];
     }
-    if (!Object.prototype.hasOwnProperty.call(current, key)) {
-      return null;
-    }
-    current = current[key];
     if (current === null || current === undefined) {
       return null;
     }
@@ -204,11 +220,34 @@ export function getter(data: unknown, path: string): unknown {
   return current;
 }
 
+// encodeURIComponent throws URIError on unpaired surrogates, which are
+// reachable through JSON "\ud800" escapes. The URL standard replaces
+// unpaired surrogates with U+FFFD before percent-encoding (the same
+// result TextEncoder produces), so encoding must sanitize first
+// instead of crashing the request build.
+function encodeComponent(value: string): string {
+  return encodeURIComponent(
+    value.replace(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+      "\uFFFD",
+    ),
+  );
+}
+
+// Percent-encodes one path placeholder value (generated webpbMeta paths).
+// Null/undefined render as an empty segment instead of "null"/"undefined".
+export function encodePathSegment(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return encodeComponent(String(value));
+}
+
 export function query(pre: string, params: { [key: string]: unknown }): string {
   const queries: string[] = [];
   const pushQuery = (key: string, value: string): void => {
     if (key && value) {
-      queries.push(`${key}=${encodeURIComponent(value)}`);
+      queries.push(`${key}=${encodeComponent(value)}`);
     }
   };
   for (const key of Object.keys(params).sort()) {
@@ -216,9 +255,35 @@ export function query(pre: string, params: { [key: string]: unknown }): string {
     if (value === null || value === undefined || typeof value === "function") {
       continue;
     }
+    // Flag-only query segments ("?debug") carry an empty key; emit the
+    // bare value, matching the Go and Java path formatters. Arrays emit
+    // one bare segment per element, like the Java repeated-parameter
+    // form below.
+    if (key === "") {
+      if (Array.isArray(value)) {
+        for (const element of value) {
+          if (
+            element !== null &&
+            element !== undefined &&
+            String(element) !== ""
+          ) {
+            queries.push(encodeComponent(String(element)));
+          }
+        }
+      } else if (!isPlainObject(value) && String(value) !== "") {
+        queries.push(encodeComponent(String(value)));
+      }
+      continue;
+    }
+    // Arrays (repeated fields) emit one key=value per element, matching
+    // the Java runtime (formatPath repeated params and updateMessage
+    // collection handling) and Go Query. Comma-joining into a single
+    // parameter made the Java server store "a,b" as one element.
     if (Array.isArray(value)) {
-      if (value.length > 0) {
-        pushQuery(key, value.join(","));
+      for (const element of value) {
+        if (element !== null && element !== undefined) {
+          pushQuery(key, String(element));
+        }
       }
       continue;
     }
@@ -274,18 +339,126 @@ export function toAlias(
   return obj;
 }
 
-export function mapValues(
-  record: AnyObject | null | undefined,
-  mapping: (v: unknown) => unknown,
-): AnyObject {
+// Generic so generated assignments compile under strict settings:
+// `this.field = Webpb.mapValues(p.field, (x) => Msg.create(x))` must
+// infer the mapped value type, accept the unknown values read from
+// an alias record in fromAlias, and let the callback treat each
+// entry as the message it converts (any, matching the untyped
+// record walk). Non-plain records still yield {} at runtime.
+const BASE64_ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function base64Value(code: number): number {
+  if (code >= 65 && code <= 90) return code - 65;
+  if (code >= 97 && code <= 122) return code - 71;
+  if (code >= 48 && code <= 57) return code + 4;
+  if (code === 43 || code === 45) return 62;
+  if (code === 47 || code === 95) return 63;
+  return -1;
+}
+
+// Decodes the base64 wire form of a bytes field (the form Jackson and
+// Go's encoding/json produce) into a Uint8Array, mirroring the Go
+// runtime's toBytes acceptance: standard alphabet, padded or
+// unpadded (URL-safe '-_' also accepted, as Jackson accepts it).
+// Uint8Array/ArrayBuffer/number[] inputs pass through converted, so
+// in-memory alias forms round-trip as well.
+export function bytesFromAlias(value: unknown): Uint8Array {
+  if (value instanceof Uint8Array) {
+    return value;
+  }
+  if (value instanceof ArrayBuffer) {
+    return new Uint8Array(value);
+  }
+  if (Array.isArray(value)) {
+    return Uint8Array.from(value as number[]);
+  }
+  if (typeof value !== "string") {
+    throw new Error(
+      `expected base64 string for bytes field, got ${typeof value}`,
+    );
+  }
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padding = normalized.endsWith("==")
+    ? 2
+    : normalized.endsWith("=")
+      ? 1
+      : 0;
+  const core = padding ? normalized.slice(0, -padding) : normalized;
+  if (
+    (padding > 0 && normalized.length % 4 !== 0) ||
+    core.length % 4 === 1 ||
+    /[^A-Za-z0-9+/]/.test(core)
+  ) {
+    throw new Error(
+      `expected base64 string for bytes field, got ${JSON.stringify(value)}`,
+    );
+  }
+  const out = new Uint8Array(Math.floor((core.length * 6) / 8));
+  let buffer = 0;
+  let bits = 0;
+  let index = 0;
+  for (let i = 0; i < core.length; i++) {
+    buffer = (buffer << 6) | base64Value(core.charCodeAt(i));
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[index++] = (buffer >> bits) & 0xff;
+    }
+  }
+  return out;
+}
+
+// Encodes a bytes field into its base64 alias form. A string value
+// already is the alias form (hand-built objects) and passes through;
+// Uint8Array/ArrayBuffer/number[] values encode with canonical
+// padding, matching Jackson and Go's encoding/json output.
+export function bytesToAlias(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  const bytes =
+    value instanceof Uint8Array
+      ? value
+      : value instanceof ArrayBuffer
+        ? new Uint8Array(value)
+        : Array.isArray(value)
+          ? Uint8Array.from(value as number[])
+          : undefined;
+  if (!bytes) {
+    throw new Error(`expected bytes for alias encoding, got ${typeof value}`);
+  }
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i];
+    const hasB = i + 1 < bytes.length;
+    const hasC = i + 2 < bytes.length;
+    const b = hasB ? bytes[i + 1] : 0;
+    const c = hasC ? bytes[i + 2] : 0;
+    out += BASE64_ALPHABET[a >> 2];
+    out += BASE64_ALPHABET[((a & 3) << 4) | (b >> 4)];
+    out += hasB ? BASE64_ALPHABET[((b & 15) << 2) | (c >> 6)] : "=";
+    out += hasC ? BASE64_ALPHABET[c & 63] : "=";
+  }
+  return out;
+}
+
+export function mapValues<V>(
+  record: unknown,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mapping: (v: any) => V,
+): Record<string, V> {
   if (!isPlainObject(record)) {
     return {};
   }
-  return Object.entries(record).reduce((acc, [key, value]) => {
-    if (isUnsafeKey(key)) {
+  return Object.entries(record).reduce(
+    (acc, [key, value]) => {
+      if (isUnsafeKey(key)) {
+        return acc;
+      }
+      acc[key] = mapping(value);
       return acc;
-    }
-    acc[key] = mapping(value);
-    return acc;
-  }, {} as AnyObject);
+    },
+    {} as Record<string, V>,
+  );
 }

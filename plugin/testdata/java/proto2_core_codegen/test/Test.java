@@ -75,9 +75,9 @@ public class Test implements WebpbMessage {
 
   private Test.Test17 test17;
 
-  private Integer test18;
+  private Integer test18 = 123;
 
-  private String test19;
+  private String test19 = "test19";
 
   public Test() {}
 

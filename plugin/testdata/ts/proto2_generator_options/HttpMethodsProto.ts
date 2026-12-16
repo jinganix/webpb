@@ -26,7 +26,7 @@ export class PostRequest implements IPostRequest, Webpb.WebpbMessage {
         class: "PostRequest",
         context: "/api",
         method: "POST",
-        path: `/items/${p?.id}`,
+        path: `/items/${Webpb.encodePathSegment(this.id)}`,
       }) as Webpb.WebpbMeta;
   }
 
@@ -39,7 +39,7 @@ export class PostRequest implements IPostRequest, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -65,7 +65,7 @@ export class PutRequest implements IPutRequest, Webpb.WebpbMessage {
         class: "PutRequest",
         context: "/api",
         method: "PUT",
-        path: `/items/${p?.id}`,
+        path: `/items/${Webpb.encodePathSegment(this.id)}`,
       }) as Webpb.WebpbMeta;
   }
 
@@ -78,7 +78,7 @@ export class PutRequest implements IPutRequest, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -102,7 +102,7 @@ export class DeleteRequest implements IDeleteRequest, Webpb.WebpbMessage {
         class: "DeleteRequest",
         context: "/api",
         method: "DELETE",
-        path: `/items/${p?.id}`,
+        path: `/items/${Webpb.encodePathSegment(this.id)}`,
       }) as Webpb.WebpbMeta;
   }
 
@@ -115,6 +115,6 @@ export class DeleteRequest implements IDeleteRequest, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

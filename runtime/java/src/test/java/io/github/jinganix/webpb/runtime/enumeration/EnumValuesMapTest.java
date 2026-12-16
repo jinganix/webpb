@@ -41,6 +41,16 @@ class EnumValuesMapTest {
   }
 
   @Test
+  @DisplayName("should resolve duplicate wire values to the first constant")
+  void shouldResolveDuplicateWireValuesToFirstConstant() {
+    // When
+    var valueMap = EnumValuesMap.getValueMap(AliasEnum.class);
+
+    // Then
+    assertThat(valueMap).containsEntry(1, AliasEnum.A).containsEntry("1", AliasEnum.A);
+  }
+
+  @Test
   @DisplayName("should return null when class is not enumeration")
   void shouldReturnNullWhenClassIsNotEnumeration() {
     // When / Then

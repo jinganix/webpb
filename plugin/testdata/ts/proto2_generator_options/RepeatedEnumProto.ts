@@ -53,49 +53,6 @@ export class RepeatedEnum implements IRepeatedEnum, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
-  }
-}
-
-export namespace RepeatedEnum {
-  export interface IStatusByCodeEntry {
-    key?: number | null;
-    value?: Status | null;
-  }
-
-  export class StatusByCodeEntry
-    implements IStatusByCodeEntry, Webpb.WebpbMessage
-  {
-    key?: number | null;
-    value?: Status | null;
-    webpbMeta: () => Webpb.WebpbMeta;
-
-    static CLASS = "StatusByCodeEntry";
-    static CONTEXT = "";
-    static METHOD = "";
-    static PATH = "";
-
-    protected constructor(p?: IStatusByCodeEntry) {
-      Webpb.assign(p, this, []);
-      this.webpbMeta = () =>
-        ({
-          class: "StatusByCodeEntry",
-          context: "",
-          method: "",
-          path: "",
-        }) as Webpb.WebpbMeta;
-    }
-
-    static create(p?: IStatusByCodeEntry): StatusByCodeEntry {
-      return new StatusByCodeEntry(p);
-    }
-
-    static fromAlias(data?: unknown): StatusByCodeEntry {
-      return StatusByCodeEntry.create(data as IStatusByCodeEntry);
-    }
-
-    toWebpbAlias(): unknown {
-      return this;
-    }
+    return Webpb.toAlias(this, {});
   }
 }

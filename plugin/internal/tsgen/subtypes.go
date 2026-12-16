@@ -19,24 +19,36 @@ func (g *SubTypesGenerator) Generate(all, targets []protoreflect.FileDescriptor)
 	}
 	extendsMap := map[string][]protoreflect.MessageDescriptor{}
 	for _, fileDescriptor := range targets {
+		// Walk nested messages too: a subtype may be nested inside another
+		// message, matching GeneratorContext's registration walk.
+		var walk func(descriptor protoreflect.MessageDescriptor)
+		walk = func(descriptor protoreflect.MessageDescriptor) {
+			opt := core.GetMessageOpts(descriptor, core.HasMessageOpt).GetOpt()
+			if opt.GetExtends() != "" && len(opt.GetSubValues()) > 0 {
+				key := opt.GetExtends()
+				if resolved := resolveSubtypeBase(all, descriptor, opt.GetExtends()); resolved != nil {
+					key = string(resolved.FullName())
+				}
+				extendsMap[key] = append(extendsMap[key], descriptor)
+			}
+			for i := 0; i < descriptor.Messages().Len(); i++ {
+				walk(descriptor.Messages().Get(i))
+			}
+		}
 		messages := fileDescriptor.Messages()
 		for i := 0; i < messages.Len(); i++ {
-			descriptor := messages.Get(i)
-			opt := core.GetMessageOpts(descriptor, core.HasMessageOpt).GetOpt()
-			if opt.GetExtends() == "" || len(opt.GetSubValues()) == 0 {
-				continue
-			}
-			key := opt.GetExtends()
-			if resolved := core.ResolveMessage(all, opt.GetExtends()); resolved != nil {
-				key = string(resolved.FullName())
-			}
-			extendsMap[key] = append(extendsMap[key], descriptor)
+			walk(messages.Get(i))
 		}
 	}
 	fileMap := map[string]string{}
+	seenSimple := map[string]string{}
 	for typeName, descs := range extendsMap {
 		simple := simpleTypeName(typeName)
-		content, err := g.genContent(engine, simple, descs)
+		if existing, ok := seenSimple[simple]; ok && existing != typeName {
+			return nil, fmt.Errorf("duplicate subtype output file %sTypes.ts for bases %s and %s: rename one base type", simple, existing, typeName)
+		}
+		seenSimple[simple] = typeName
+		content, err := g.genContent(engine, simple, descs, all)
 		if err != nil {
 			return nil, err
 		}
@@ -47,18 +59,33 @@ func (g *SubTypesGenerator) Generate(all, targets []protoreflect.FileDescriptor)
 
 func (g *SubTypesGenerator) genContent(engine interface {
 	Process(string, map[string]any) (string, error)
-}, typeName string, descriptors []protoreflect.MessageDescriptor) (string, error) {
+}, typeName string, descriptors []protoreflect.MessageDescriptor, all []protoreflect.FileDescriptor) (string, error) {
 	imports := NewEmptyImports()
+	imports.SetTypePackages(buildTypePackages(all))
 	var reexportLines []string
 	var unionLines []string
 	for _, descriptor := range descriptors {
 		ifaceFull := ToInterfaceName(string(descriptor.FullName()))
-		imports.ImportType(string(descriptor.FullName()))
-		if idx := strings.LastIndex(ifaceFull, "."); idx >= 0 {
-			reexportLines = append(reexportLines, fmt.Sprintf(
-				`export type { %s } from "./%s";`, ifaceFull[idx+1:], ifaceFull[:idx]))
+		pkg := EffectivePackage(descriptor.ParentFile())
+		ref := ifaceFull
+		if pkg != "" {
+			ref = imports.registerPackage(pkg) + "." + relativeTypeName(ifaceFull, pkg)
 		}
-		unionLines = append(unionLines, "  | "+ifaceFull)
+		// Only top-level subtypes have a package-file-level interface
+		// export to re-export; a nested subtype's interface lives inside
+		// its parent's namespace, so `export type { ISub } from "./pkg"`
+		// would not resolve. The union below references it correctly.
+		if _, isTopLevel := descriptor.Parent().(protoreflect.FileDescriptor); isTopLevel {
+			if idx := strings.LastIndex(ifaceFull, "."); idx >= 0 {
+				module := ifaceFull[:idx]
+				if pkg != "" {
+					module = pkg
+				}
+				reexportLines = append(reexportLines, fmt.Sprintf(
+					`export type { %s } from "./%s";`, ifaceFull[idx+1:], module))
+			}
+		}
+		unionLines = append(unionLines, "  | "+ref)
 	}
 	importLines := imports.ToList()
 	var headerParts []string

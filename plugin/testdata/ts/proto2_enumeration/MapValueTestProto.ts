@@ -51,6 +51,6 @@ export class MapValueTestPb implements IMapValueTestPb, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

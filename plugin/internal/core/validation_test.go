@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
 	"github.com/jinganix/webpb/plugin/internal/core"
 	"github.com/jinganix/webpb/plugin/internal/testutil"
-	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -270,5 +270,37 @@ func TestValidateFieldValidation(t *testing.T) {
 	}
 	if err := core.ValidateFieldValidation(field, nil); err != nil {
 		t.Fatalf("nil should pass: %v", err)
+	}
+}
+
+// The context is spliced into the client URL prefix verbatim: a query
+// marker, fragment, placeholder brace, or empty segment corrupts the
+// joined URL deterministically, so all generators reject them.
+func TestValidateContextRejectsCorruptingValues(t *testing.T) {
+	for _, ctx := range []string{
+		"/api?z=1",
+		"/api#frag",
+		"/api/{v}",
+		"/api//v1",
+		"api//v1",
+		"?",
+		"/x\ny",
+		`/a\b`,
+		`a\b/c`,
+	} {
+		if err := core.ValidateContext(ctx); err == nil {
+			t.Fatalf("ValidateContext(%q) must be rejected", ctx)
+		}
+	}
+	for _, ctx := range []string{"", "/", "/api", "api/v1", "/api/", "/a%3Fb", "//api"} {
+		if err := core.ValidateContext(ctx); err != nil {
+			t.Fatalf("ValidateContext(%q) must pass: %v", ctx, err)
+		}
+	}
+	// An absolute URL is a base URL, not a path prefix; the error
+	// must not misreport the scheme's '//' as an empty segment.
+	err := core.ValidateContext("https://api.example.com/base")
+	if err == nil || !strings.Contains(err.Error(), "absolute URL") {
+		t.Fatalf("scheme context must be rejected as an absolute URL, got %v", err)
 	}
 }

@@ -3,8 +3,6 @@
 // SubTypeSubValue.proto
 
 import * as Webpb from "webpb";
-import * as AnotherEnum from "./AnotherEnum";
-import * as SubTypeSubValueProto from "./SubTypeSubValueProto";
 
 import("./SubTypeSubValueSuperFromAlias");
 
@@ -32,19 +30,19 @@ export const ConstSubTypeSubValueTypeValues = [
   ConstSubTypeSubValueType.subTypeSubValue2,
 ];
 
-export interface ISubTypeSubValueStringSuper {
-  type?: string | null;
+export interface ISubTypeSubValueStringSuper<T extends string = string> {
+  type?: T;
 }
 
-export class SubTypeSubValueStringSuper
-  implements ISubTypeSubValueStringSuper, Webpb.WebpbMessage
+export class SubTypeSubValueStringSuper<T extends string = string>
+  implements ISubTypeSubValueStringSuper<T>, Webpb.WebpbMessage
 {
-  type?: string | null;
+  type?: T;
   webpbMeta: () => Webpb.WebpbMeta;
   static fromAliases: Record<
     string,
     (data?: unknown) => SubTypeSubValueStringSuper
-  > = {};
+  > = Object.create(null);
 
   static CLASS = "SubTypeSubValueStringSuper";
   static CONTEXT = "";
@@ -67,13 +65,18 @@ export class SubTypeSubValueStringSuper
   }
 
   static fromAlias(data?: unknown): SubTypeSubValueStringSuper {
+    const sub =
+      this.fromAliases[(data as Record<string, string>)?.["type"]]?.(data);
+    if (sub) {
+      return sub;
+    }
     return SubTypeSubValueStringSuper.create(
       data as ISubTypeSubValueStringSuper,
     );
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -91,7 +94,7 @@ export class SubTypeSubValueSuper<
   type?: T;
   webpbMeta: () => Webpb.WebpbMeta;
   static fromAliases: Record<string, (data?: unknown) => SubTypeSubValueSuper> =
-    {};
+    Object.create(null);
 
   static CLASS = "SubTypeSubValueSuper";
   static CONTEXT = "";
@@ -114,21 +117,25 @@ export class SubTypeSubValueSuper<
   }
 
   static fromAlias(data?: unknown): SubTypeSubValueSuper {
+    const sub =
+      this.fromAliases[(data as Record<string, string>)?.["type"]]?.(data);
+    if (sub) {
+      return sub;
+    }
     return SubTypeSubValueSuper.create(data as ISubTypeSubValueSuper);
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface ISubTypeSubValue0
-  extends SubTypeSubValueProto.ISubTypeSubValueSuper {
+export interface ISubTypeSubValue0 extends ISubTypeSubValueSuper {
   value?: number | null;
 }
 
 export class SubTypeSubValue0
-  extends SubTypeSubValueProto.SubTypeSubValueSuper
+  extends SubTypeSubValueSuper
   implements ISubTypeSubValue0, Webpb.WebpbMessage
 {
   value?: number | null;
@@ -160,16 +167,16 @@ export class SubTypeSubValue0
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface ISubTypeSubValue1 extends SubTypeSubValueProto.ISubTypeSubValueSuper<SubTypeSubValueType.subTypeSubValue0> {
+export interface ISubTypeSubValue1 extends ISubTypeSubValueSuper<SubTypeSubValueType.subTypeSubValue0> {
   value?: number | null;
 }
 
 export class SubTypeSubValue1
-  extends SubTypeSubValueProto.SubTypeSubValueSuper<SubTypeSubValueType.subTypeSubValue0>
+  extends SubTypeSubValueSuper<SubTypeSubValueType.subTypeSubValue0>
   implements ISubTypeSubValue1, Webpb.WebpbMessage
 {
   value?: number | null;
@@ -201,18 +208,18 @@ export class SubTypeSubValue1
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface ISubTypeSubValue2 extends SubTypeSubValueProto.ISubTypeSubValueSuper<
+export interface ISubTypeSubValue2 extends ISubTypeSubValueSuper<
   SubTypeSubValueType.subTypeSubValue1 | SubTypeSubValueType.subTypeSubValue2
 > {
   value?: number | null;
 }
 
 export class SubTypeSubValue2
-  extends SubTypeSubValueProto.SubTypeSubValueSuper<
+  extends SubTypeSubValueSuper<
     SubTypeSubValueType.subTypeSubValue1 | SubTypeSubValueType.subTypeSubValue2
   >
   implements ISubTypeSubValue2, Webpb.WebpbMessage
@@ -246,7 +253,7 @@ export class SubTypeSubValue2
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -283,16 +290,16 @@ export class SubTypeSubValue3 implements ISubTypeSubValue3, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface ISubTypeSubValue4 extends SubTypeSubValueProto.ISubTypeSubValueSuper<"foo"> {
+export interface ISubTypeSubValue4 extends ISubTypeSubValueSuper {
   value?: number | null;
 }
 
 export class SubTypeSubValue4
-  extends SubTypeSubValueProto.SubTypeSubValueSuper<"foo">
+  extends SubTypeSubValueSuper
   implements ISubTypeSubValue4, Webpb.WebpbMessage
 {
   value?: number | null;
@@ -324,16 +331,16 @@ export class SubTypeSubValue4
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface ISubTypeSubValue5 extends SubTypeSubValueProto.ISubTypeSubValueSuper<"foo.bar"> {
+export interface ISubTypeSubValue5 extends ISubTypeSubValueSuper {
   value?: number | null;
 }
 
 export class SubTypeSubValue5
-  extends SubTypeSubValueProto.SubTypeSubValueSuper<"foo.bar">
+  extends SubTypeSubValueSuper
   implements ISubTypeSubValue5, Webpb.WebpbMessage
 {
   value?: number | null;
@@ -365,16 +372,16 @@ export class SubTypeSubValue5
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface ISubTypeSubValue6 extends SubTypeSubValueProto.ISubTypeSubValueSuper<AnotherEnum.Another.a> {
+export interface ISubTypeSubValue6 extends ISubTypeSubValueSuper {
   value?: number | null;
 }
 
 export class SubTypeSubValue6
-  extends SubTypeSubValueProto.SubTypeSubValueSuper<AnotherEnum.Another.a>
+  extends SubTypeSubValueSuper
   implements ISubTypeSubValue6, Webpb.WebpbMessage
 {
   value?: number | null;
@@ -406,6 +413,6 @@ export class SubTypeSubValue6
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

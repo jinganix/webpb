@@ -1,12 +1,14 @@
 package goplugin_test
 
 import (
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/jinganix/webpb/plugin/internal/pluginutil"
 	"github.com/jinganix/webpb/plugin/internal/testutil"
 	"github.com/jinganix/webpb/plugin/internal/tsgen"
 )
@@ -50,7 +52,17 @@ func TestTSGolden(t *testing.T) {
 			}
 			genCtx := tsgen.NewGeneratorContext(ctx.Descriptors, ctx.TargetDescriptors)
 			files := map[string]string{}
-			for _, fd := range ctx.TargetDescriptors {
+			// Mirror the real plugin: a duplicate output name with different
+			// content is an error, not a silent overwrite that hides a real
+			// generation failure from the golden comparison.
+			addOutput := func(name, content string) error {
+				if existing, ok := files[name]; ok && existing != content {
+					return fmt.Errorf("duplicate output file %s", name)
+				}
+				files[name] = content
+				return nil
+			}
+			for _, fd := range tsgen.OrderTargetFiles(ctx.Descriptors, ctx.TargetDescriptors) {
 				output, err := generator.Generate(genCtx, fd)
 				if err != nil {
 					if shouldExpectError(dump, fd.Path()) {
@@ -59,10 +71,20 @@ func TestTSGolden(t *testing.T) {
 					t.Fatalf("generate %s: %v", fd.Path(), err)
 				}
 				if output.MainTS != "" {
-					files[path.Base(string(fd.Package())+".ts")] = output.MainTS
+					// Mirror the real plugin: several files may share one
+					// proto package, and their types merge into the single
+					// {Package}.ts instead of the last file overwriting.
+					name := tsgen.EffectivePackage(fd) + ".ts"
+					if existing, ok := files[name]; ok {
+						files[name] = tsgen.MergeTSMain(existing, output.MainTS)
+					} else {
+						files[name] = output.MainTS
+					}
 				}
 				for name, content := range output.Extra {
-					files[path.Base(name)] = content
+					if err := addOutput(name, content); err != nil {
+						t.Fatalf("add extra output: %v", err)
+					}
 				}
 			}
 			subFiles, err := (&tsgen.SubTypesGenerator{}).Generate(ctx.Descriptors, ctx.TargetDescriptors)
@@ -70,7 +92,9 @@ func TestTSGolden(t *testing.T) {
 				t.Fatalf("generate subtypes: %v", err)
 			}
 			for k, v := range subFiles {
-				files[path.Base(k)] = v
+				if err := addOutput(k, v); err != nil {
+					t.Fatalf("add subtype output: %v", err)
+				}
 			}
 			fromFiles, err := (&tsgen.FromAliasGenerator{}).Generate(genCtx)
 			if err != nil {
@@ -79,13 +103,30 @@ func TestTSGolden(t *testing.T) {
 				}
 			} else {
 				for k, v := range fromFiles {
-					files[path.Base(k)] = v
+					if err := addOutput(k, v); err != nil {
+						t.Fatalf("add fromAlias output: %v", err)
+					}
 				}
 			}
-			formatted := files
+			// The plugin rejects case-insensitive output collisions; the
+			// golden harness must fail on the same request instead of
+			// collapsing both files into one basename.
+			if err := pluginutil.CheckOutputCollisions(files); err != nil {
+				t.Fatalf("output collision: %v", err)
+			}
+			formatted := make(map[string]string, len(files))
+			goldenNames := map[string]string{}
+			for name, content := range files {
+				key := path.Base(name)
+				if existing, ok := goldenNames[key]; ok && existing != name {
+					t.Fatalf("golden key %s collides for outputs %s and %s", key, existing, name)
+				}
+				goldenNames[key] = name
+				formatted[key] = content
+			}
 			if !isErrorDump(dump) {
 				var err error
-				formatted, err = testutil.FormatGoldenFiles("ts", files)
+				formatted, err = testutil.FormatGoldenFiles("ts", formatted)
 				if err != nil {
 					t.Fatalf("format golden: %v", err)
 				}

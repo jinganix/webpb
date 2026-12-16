@@ -2,6 +2,8 @@
 // https://github.com/jinganix/webpb
 // BazEnumJsDts.proto
 
-export type { Baz } from "./Baz";
+import type { Baz } from "./BazEnum.Baz";
 
-export { BazValues } from "./Baz.js";
+export type { Baz };
+
+export { BazValues } from "./BazEnum.Baz.js";

@@ -22,7 +22,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.jinganix.webpb.runtime.model.BadRequest;
+import io.github.jinganix.webpb.runtime.model.EncodingRequest;
 import io.github.jinganix.webpb.runtime.model.FooRequest;
+import io.github.jinganix.webpb.runtime.model.InheritedMetaRequest;
+import io.github.jinganix.webpb.runtime.model.LiteralQueryRequest;
 import io.github.jinganix.webpb.runtime.model.Pageable;
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -46,6 +49,16 @@ class WebpbUtilsTest {
   }
 
   @Test
+  @DisplayName("should return inherited webpb meta for a subclass")
+  void shouldReturnInheritedWebpbMetaForSubclass() {
+    // When / Then: a hand-written subclass of a generated message
+    // inherits WEBPB_META (and webpbMeta()); getDeclaredField on the
+    // subclass alone missed it and returned null.
+    assertThat(WebpbUtils.readWebpbMeta(InheritedMetaRequest.class))
+        .isSameAs(WebpbUtils.readWebpbMeta(FooRequest.class));
+  }
+
+  @Test
   @DisplayName("should return null when message has no webpb meta")
   void shouldReturnNullWhenMessageHasNoWebpbMeta() {
     // When / Then
@@ -65,6 +78,18 @@ class WebpbUtilsTest {
     assertThat(WebpbUtils.isValidPath("/abc")).isTrue();
     assertThat(WebpbUtils.isValidPath("https://abc")).isTrue();
     assertThat(WebpbUtils.isValidPath("https://a/{b}")).isTrue();
+    // A "//" inside a literal query value (e.g. a URL template) is not
+    // an empty path segment; only the path portion before '?' matters.
+    assertThat(WebpbUtils.isValidPath("/cb?u=https://a/b")).isTrue();
+    assertThat(WebpbUtils.isValidPath("/a//b?u=https://a/b")).isFalse();
+  }
+
+  @Test
+  @DisplayName("should format url with a literal query URL value")
+  void shouldFormatUrlWithLiteralQueryUrlValue() {
+    // When / Then
+    assertThat(WebpbUtils.formatUrl(objectMapper, new LiteralQueryRequest()))
+        .isEqualTo("/cb?u=https://a/b");
   }
 
   @Test
@@ -78,6 +103,22 @@ class WebpbUtilsTest {
 
     // Then
     assertThat(url).isEqualTo("https://abc/domain/123/action?p=true&size=20&page=10");
+  }
+
+  @Test
+  @DisplayName("should percent-encode path and query values like TS and Go")
+  void shouldEncodePathAndQueryValuesLikeTsAndGo() {
+    // When: Spring's encoders leave sub-delims (';', '@', ':', '$',
+    // '&', '=', '+') and query '/', '?', '+' raw, while TS
+    // encodeURIComponent and Go urlEncode percent-encode them all.
+    String url =
+        WebpbUtils.formatUrl(
+            null,
+            objectMapper,
+            new EncodingRequest().setId("a;b@c:d$e&f=g+h,i").setQ("a/b?c+d,e;$"));
+
+    // Then
+    assertThat(url).isEqualTo("/x/a%3Bb%40c%3Ad%24e%26f%3Dg%2Bh%2Ci?q=a%2Fb%3Fc%2Bd%2Ce%3B%24");
   }
 
   @Test
@@ -122,6 +163,36 @@ class WebpbUtilsTest {
   }
 
   @Test
+  @DisplayName("should keep base url query when path has no variables")
+  void shouldKeepBaseUrlQueryWhenPathHasNoVariables() throws MalformedURLException {
+    // Given
+    FooRequest request =
+        new FooRequest(WebpbMeta.builder().method("GET").path("/domain/action").build());
+
+    // When
+    String url =
+        WebpbUtils.formatUrl(URI.create("https://a?token=abc").toURL(), objectMapper, request);
+
+    // Then
+    assertThat(url).isEqualTo("https://a/domain/action?token=abc");
+  }
+
+  @Test
+  @DisplayName("should keep base url query when path already has a query")
+  void shouldKeepBaseUrlQueryWhenPathAlreadyHasAQuery() throws MalformedURLException {
+    // Given
+    FooRequest request =
+        new FooRequest(WebpbMeta.builder().method("GET").path("/domain?p=true").build());
+
+    // When
+    String url =
+        WebpbUtils.formatUrl(URI.create("https://a?token=abc").toURL(), objectMapper, request);
+
+    // Then
+    assertThat(url).isEqualTo("https://a/domain?token=abc&p=true");
+  }
+
+  @Test
   @DisplayName("should format url when path contains only query parameters")
   void shouldFormatUrlWhenPathContainsOnlyQueryParameters() {
     // Given
@@ -139,6 +210,20 @@ class WebpbUtilsTest {
 
     // Then
     assertThat(url).isEqualTo("?pagination=true&size=20&page=10");
+  }
+
+  @Test
+  @DisplayName("should keep base url query for root path when base has a path")
+  void shouldKeepBaseUrlQueryForRootPathWhenBaseHasPath() throws MalformedURLException {
+    // Given
+    FooRequest request = new FooRequest(WebpbMeta.builder().method("GET").path("/").build());
+
+    // When
+    String url =
+        WebpbUtils.formatUrl(URI.create("https://a/api?token=abc").toURL(), objectMapper, request);
+
+    // Then
+    assertThat(url).isEqualTo("https://a/api?token=abc");
   }
 
   @Test
@@ -248,20 +333,21 @@ class WebpbUtilsTest {
   }
 
   @Test
-  @DisplayName("should preserve query suffix when placeholder has trailing text")
-  void shouldPreserveQuerySuffixWhenPlaceholderHasTrailingText() {
-    // Given
-
-    // When
-    String url =
-        WebpbUtils.formatUrl(
-            null,
-            objectMapper,
-            new FooRequest(
-                WebpbMeta.builder().method("GET").path("https://domain?data={data}hello").build()));
-
-    // Then
-    assertThat(url).isEqualTo("https://domain?data={data}hello");
+  @DisplayName("should reject a query placeholder with trailing text like the Go SegmentGroup")
+  void shouldRejectQueryPlaceholderWithTrailingText() {
+    // A placeholder embedded in a larger query value is not a whole-value
+    // accessor: codegen rejects it (Go commons), so the runtime must not
+    // silently emit the literal braces either.
+    assertThatThrownBy(() ->
+            WebpbUtils.formatUrl(
+                null,
+                objectMapper,
+                new FooRequest(
+                    WebpbMeta.builder()
+                        .method("GET")
+                        .path("https://domain?data={data}hello")
+                        .build())))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -345,6 +431,123 @@ class WebpbUtilsTest {
 
     // Then
     assertThat(message.getTags()).containsExactly("a", "b", "c");
+  }
+
+  @Test
+  @DisplayName("should percent-encode literal spaces in template path")
+  void shouldPercentEncodeLiteralSpaces() {
+    // Given a template with a literal space segment: isValidPath
+    // accepts it and the TS client encode it via fetch, so formatUrl
+    // must encode it instead of throwing from URI.create.
+    io.github.jinganix.webpb.runtime.model.EncodingRequest message =
+        new io.github.jinganix.webpb.runtime.model.EncodingRequest();
+    message.setWebpbMeta(WebpbMeta.builder().method("GET").path("/a b/{id}").build());
+    message.setId("1");
+
+    // When
+    String url = WebpbUtils.formatUrl(objectMapper, message);
+
+    // Then
+    assertThat(url).isEqualTo("/a%20b/1");
+  }
+
+  @Test
+  @DisplayName("should encode lone surrogates as replacement char like TS/Go")
+  void shouldEncodeLoneSurrogatesAsReplacementChar() {
+    // Given a value carrying an unpaired surrogate (reachable via a
+    // JSON "\ud800" escape): Spring's UriUtils encodes it as '?' (%3F),
+    // while TS encodeURIComponent (after sanitizing) and Go JSON
+    // decoding produce U+FFFD (%EF%BF%BD). The Java client must match
+    // instead of sending a literal '?' the server never sees from TS.
+    io.github.jinganix.webpb.runtime.model.EncodingRequest message =
+        new io.github.jinganix.webpb.runtime.model.EncodingRequest();
+    message.setWebpbMeta(WebpbMeta.builder().method("GET").path("/x/{id}").build());
+    message.setId("a\ud800b");
+
+    assertThat(WebpbUtils.formatUrl(objectMapper, message)).isEqualTo("/x/a%EF%BF%BDb");
+
+    FooRequest query =
+        new FooRequest(WebpbMeta.builder().method("GET").path("/search?q={data}").build());
+    query.setData("a\udc00b");
+    assertThat(WebpbUtils.formatUrl(objectMapper, query)).isEqualTo("/search?q=a%EF%BF%BDb");
+  }
+
+  @Test
+  @DisplayName("should keep trailing slash of a literal query value")
+  void shouldKeepTrailingSlashOfLiteralQueryValue() {
+    // Given a template whose literal query value ends with '/':
+    // joinPath trims a trailing slash from the path portion only.
+    // Trimming the whole URL rewrote ?next=/home/ to ?next=/home,
+    // diverging from the TS/Go clients, which send the literal.
+    io.github.jinganix.webpb.runtime.model.EncodingRequest message =
+        new io.github.jinganix.webpb.runtime.model.EncodingRequest();
+    message.setWebpbMeta(WebpbMeta.builder().method("GET").path("/a b/{id}?next=/home/").build());
+    message.setId("1");
+
+    // When
+    String url = WebpbUtils.formatUrl(objectMapper, message);
+
+    // Then
+    assertThat(url).isEqualTo("/a%20b/1?next=/home/");
+  }
+
+  @Test
+  @DisplayName("should format root path with empty context as slash")
+  void shouldFormatRootPathWithEmptyContext() {
+    // Given a message for the root path and no context prefix
+    io.github.jinganix.webpb.runtime.model.FloatQueryRequest message =
+        new io.github.jinganix.webpb.runtime.model.FloatQueryRequest(
+            WebpbMeta.builder().method("GET").path("/").build());
+
+    // When
+    String url = WebpbUtils.formatUrl(objectMapper, message);
+
+    // Then: trimming the trailing slash must not empty the URL
+    assertThat(url).isEqualTo("/");
+  }
+
+  @Test
+  @DisplayName("should emit collection path segment like Go/TS comma join")
+  void shouldEmitCollectionPathSegment() {
+    // Given
+    io.github.jinganix.webpb.runtime.model.CollectionRequest message =
+        new io.github.jinganix.webpb.runtime.model.CollectionRequest()
+            .setWebpbMeta(WebpbMeta.builder().method("GET").path("/items/{tags}").build())
+            .setTags(List.of("a", "b"));
+
+    // When
+    String url = WebpbUtils.formatUrl(objectMapper, message);
+
+    // Then: Go PathValue and TS String(array) join with commas (then encoded).
+    assertThat(url).isEqualTo("/items/a%2Cb");
+  }
+
+  @Test
+  @DisplayName("should emit repeated query parameters for collection fields")
+  void shouldEmitRepeatedQueryParametersForCollectionFields() {
+    // Given
+    io.github.jinganix.webpb.runtime.model.CollectionRequest message =
+        new io.github.jinganix.webpb.runtime.model.CollectionRequest().setTags(List.of("a", "b"));
+
+    // When
+    String url = WebpbUtils.formatUrl(objectMapper, message);
+
+    // Then
+    assertThat(url).isEqualTo("/items?tag=a&tag=b");
+  }
+
+  @Test
+  @DisplayName("should format keyless query accessor without a null key")
+  void shouldFormatKeylessQueryAccessorWithoutNullKey() {
+    // Given
+    FooRequest request =
+        new FooRequest(WebpbMeta.builder().method("GET").path("/items?{id}").build());
+
+    // When
+    String url = WebpbUtils.formatUrl(objectMapper, request);
+
+    // Then
+    assertThat(url).isEqualTo("/items?123");
   }
 
   @Test

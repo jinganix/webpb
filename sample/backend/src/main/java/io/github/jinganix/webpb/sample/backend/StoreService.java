@@ -44,7 +44,7 @@ public class StoreService {
     PageablePb pageablePb = request.getPageable();
     PagingPb pagingPb = pagingPb(pageablePb);
     List<StorePb> stores = randomStores(pagingPb);
-    return new StoreListResponse(pagingPb(pageablePb), stores);
+    return new StoreListResponse(pagingPb, stores);
   }
 
   /**
@@ -59,10 +59,13 @@ public class StoreService {
 
   private PagingPb pagingPb(PageablePb pageablePb) {
     pageablePb = pageablePb == null ? new PageablePb() : pageablePb;
-    int size = pageablePb.getSize() == null ? 10 : pageablePb.getSize();
-    int page = pageablePb.getPage() == null ? 1 : pageablePb.getPage();
+    int size = pageablePb.getSize() == null ? 10 : Math.max(1, pageablePb.getSize());
+    int page = pageablePb.getPage() == null ? 1 : Math.max(1, pageablePb.getPage());
     int totalCount = ThreadLocalRandom.current().nextInt(100, 200);
-    int totalPage = (totalCount + size - 1) / size;
+    // Long math: size is user input; (totalCount + size - 1) overflows
+    // int for size near Integer.MAX_VALUE, making totalPage negative
+    // and randomStores iterate billions of negative ids.
+    int totalPage = (int) ((totalCount + (long) size - 1) / size);
     return new PagingPb(page, size, totalCount, totalPage);
   }
 
