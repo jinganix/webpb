@@ -62,6 +62,9 @@ func TestUpdateJavaGolden(t *testing.T) {
 			for _, fd := range ctx.TargetDescriptors {
 				files, err := generator.Generate(fd, ctx.Descriptors)
 				if err != nil {
+					if shouldExpectJavaError(dump, fd.Path()) {
+						continue
+					}
 					t.Fatalf("generate %s: %v", fd.Path(), err)
 				}
 				for name, content := range files {
@@ -98,7 +101,7 @@ func TestUpdateTSGolden(t *testing.T) {
 			}
 			genCtx := tsgen.NewGeneratorContext(ctx.Descriptors, ctx.TargetDescriptors)
 			files := map[string]string{}
-			for _, fd := range ctx.TargetDescriptors {
+			for _, fd := range tsgen.OrderTargetFiles(ctx.Descriptors, ctx.TargetDescriptors) {
 				output, err := generator.Generate(genCtx, fd)
 				if err != nil {
 					if shouldExpectError(dump, fd.Path()) {
@@ -107,7 +110,12 @@ func TestUpdateTSGolden(t *testing.T) {
 					t.Fatalf("generate %s: %v", fd.Path(), err)
 				}
 				if output.MainTS != "" {
-					files[path.Base(string(fd.Package())+".ts")] = output.MainTS
+					name := path.Base(tsgen.EffectivePackage(fd) + ".ts")
+					if existing, ok := files[name]; ok {
+						files[name] = tsgen.MergeTSMain(existing, output.MainTS)
+					} else {
+						files[name] = output.MainTS
+					}
 				}
 				for name, content := range output.Extra {
 					files[path.Base(name)] = content

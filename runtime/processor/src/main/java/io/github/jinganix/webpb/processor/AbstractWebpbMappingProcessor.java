@@ -232,18 +232,65 @@ abstract class AbstractWebpbMappingProcessor extends AbstractProcessor {
   }
 
   protected String webpbMappingPath(TypeSymbol messageSymbol) {
-    for (Symbol element : messageSymbol.getEnclosedElements()) {
-      if (!(element instanceof VarSymbol varSymbol)) {
-        continue;
+    VarSymbol varSymbol = findInheritedConstantField(messageSymbol, Const.WEBPB_PATH);
+    if (varSymbol == null) {
+      return null;
+    }
+    Object value = varSymbol.getConstValue();
+    if (value == null) {
+      return null;
+    }
+    String path = value.toString().split("\\?")[0];
+    // Generators emit "" when the proto message sets no path; that is
+    // unset, not a literal empty pattern. Spring matches path=""
+    // against nothing (only the empty path), silently dead-ending the
+    // handler, so omit the argument like the empty-method case.
+    return path.isEmpty() ? null : path;
+  }
+
+  // Finds a constant field on the type or inherited from its superclass /
+  // interface hierarchy (nearest declaration wins, like Java field
+  // hiding). A handler parameter typed as a hand-written subclass of a
+  // generated message inherits WEBPB_METHOD/WEBPB_PATH from the parent;
+  // looking only at enclosed elements missed them and emitted an empty
+  // @RequestMapping that matches every path and method.
+  protected VarSymbol findInheritedConstantField(TypeSymbol symbol, String name) {
+    return findInheritedConstantField(symbol, name, new java.util.HashSet<>());
+  }
+
+  private VarSymbol findInheritedConstantField(
+      TypeSymbol symbol, String name, Set<String> visited) {
+    if (!(symbol instanceof ClassSymbol classSymbol)) {
+      return null;
+    }
+    if (!visited.add(classSymbol.getQualifiedName().toString())) {
+      return null;
+    }
+    for (Symbol element : classSymbol.getEnclosedElements()) {
+      if (element instanceof VarSymbol varSymbol
+          && name.equals(varSymbol.getSimpleName().toString())) {
+        return varSymbol;
       }
-      if (!Const.WEBPB_PATH.equals(varSymbol.getSimpleName().toString())) {
-        continue;
+    }
+    // A superclass constant wins over an interface constant of the same
+    // name: that is what the message's webpbMeta() reads when the class
+    // inherits its metadata from a generated parent. Searching the
+    // interface first mapped such handlers to the interface's path and
+    // method instead, while clients used the parent's metadata.
+    Type superclass = classSymbol.getSuperclass();
+    if (superclass != null && superclass.tsym instanceof TypeSymbol superSymbol) {
+      VarSymbol found = findInheritedConstantField(superSymbol, name, visited);
+      if (found != null) {
+        return found;
       }
-      Object value = varSymbol.getConstValue();
-      if (value == null) {
-        continue;
+    }
+    for (Type iface : classSymbol.getInterfaces()) {
+      if (iface != null && iface.tsym instanceof TypeSymbol ifaceSymbol) {
+        VarSymbol found = findInheritedConstantField(ifaceSymbol, name, visited);
+        if (found != null) {
+          return found;
+        }
       }
-      return value.toString().split("\\?")[0];
     }
     return null;
   }

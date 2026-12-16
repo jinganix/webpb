@@ -5,46 +5,27 @@ import (
 	"strings"
 )
 
-// Normalize normalizes a request path.
+// Normalize normalizes a request path. Only the portion before the
+// first '?' is trimmed: a trailing '/' in the query (a literal value
+// like ?next=/home/) is data, not a path separator, and trimming it
+// silently rewrote the value every generator emitted.
 func Normalize(path string) string {
 	if path == "" {
 		return path
 	}
-	if u, err := url.Parse(path); err == nil && u.Scheme != "" {
-		return strings.TrimRight(path, "/")
+	head, tail, hasQuery := strings.Cut(path, "?")
+	normalized := head
+	if u, err := url.Parse(head); err == nil && u.Scheme != "" {
+		normalized = strings.TrimRight(head, "/")
+	} else if tmp := strings.TrimLeft(head, "/"); tmp == "" {
+		normalized = "/"
+	} else {
+		normalized = "/" + strings.TrimRight(tmp, "/")
 	}
-	tmp := strings.TrimLeft(path, "/")
-	if tmp == "" {
-		return "/"
+	if hasQuery {
+		return normalized + "?" + tail
 	}
-	return "/" + strings.TrimRight(tmp, "/")
-}
-
-// LimitNewline trims trailing newlines beyond limit.
-func LimitNewline(builder *strings.Builder, limit int) {
-	s := builder.String()
-	i := len(s)
-	for i > 0 && s[i-1] == '\n' {
-		if len(s)-i+1 > limit {
-			builder.Reset()
-			builder.WriteString(s[:len(s)-1])
-			s = builder.String()
-		}
-		i--
-	}
-}
-
-// AlignNewline ensures the builder ends with count newlines.
-func AlignNewline(builder *strings.Builder, count int) {
-	LimitNewline(builder, count)
-	if count <= 0 {
-		return
-	}
-	s := builder.String()
-	for len(s) < count || s[len(s)-count] != '\n' {
-		builder.WriteByte('\n')
-		s = builder.String()
-	}
+	return normalized
 }
 
 // ToBase52 converts a number to a base-52 string.

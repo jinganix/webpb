@@ -44,8 +44,8 @@ export type {{.className}}Name = keyof typeof {{.className}}ByName;
 {{- if .byValue}}
 
 export const {{.className}}ByValue = {
-{{- range .enums}}
-  {{.value}}: "{{.name}}",
+{{- range .byValueEnums}}
+  {{.key}}: "{{.name}}",
 {{- end}}
 } as const;
 
@@ -54,7 +54,7 @@ export type {{.className}}ByValueKey = keyof typeof {{.className}}ByValue;
 {{- if and .helpers .byName}}
 
 export function {{.helperPrefix}}FromName(name: {{.className}}Name): {{.className}} {
-  return {{.className}}ByName[name];
+  return {{.className}}ByName[name]{{if .stringValue}} as {{.className}}{{end}};
 }
 {{- end}}
 {{- if and .helpers .byValue}}

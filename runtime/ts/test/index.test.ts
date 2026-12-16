@@ -225,10 +225,10 @@ describe("query", () => {
       when: "single-element array is serialized",
     },
     {
-      expected: "?a=1%2C2",
+      expected: "?a=1&a=2",
       params: { a: [1, 2] },
       pre: "?",
-      when: "multi-element array is comma-encoded",
+      when: "multi-element array emits repeated params",
     },
     {
       expected: "a=1",
@@ -237,10 +237,10 @@ describe("query", () => {
       when: "function params are omitted",
     },
     {
-      expected: "a=1%2C2",
+      expected: "a=1&a=2",
       params: { a: [1, 2] },
       pre: "",
-      when: "pre is empty and array is comma-encoded",
+      when: "pre is empty and array emits repeated params",
     },
     {
       expected: "sort=a%2Cdesc&sort=b%2Casc",

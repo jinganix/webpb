@@ -43,6 +43,6 @@ export class RepeatedFieldTypes
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

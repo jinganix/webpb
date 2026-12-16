@@ -128,6 +128,21 @@ describe("runGenerate", () => {
     );
   });
 
+  it("should add proto file directories and cwd as protoc include roots", async () => {
+    // protoc rejects inputs outside every -I root; without a manual -I
+    // the natural `webpb generate -o out a.proto` invocation failed.
+    const outDir = join(tempDir, "generated");
+    await expect(
+      runGenerate(["-o", outDir, "--no-webpb-proto", protoFile], tempDir),
+    ).resolves.toBe(0);
+
+    expect(spawnSync).toHaveBeenCalledWith(
+      "/bin/protoc",
+      expect.arrayContaining(["-I", asProtocPath(tempDir), "-I", "."]),
+      { stdio: "inherit" },
+    );
+  });
+
   it("should return protoc exit status when spawn succeeds", async () => {
     vi.mocked(spawnSync).mockReturnValue({
       status: 2,

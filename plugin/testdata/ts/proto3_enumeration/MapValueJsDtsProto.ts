@@ -4,9 +4,11 @@
 
 import * as Webpb from "webpb";
 
-export type { Baz } from "./Baz";
+import type { Baz } from "./MapValueJsDtsProto.Baz";
 
-export { BazValues } from "./Baz.js";
+export type { Baz };
+
+export { BazValues } from "./MapValueJsDtsProto.Baz.js";
 
 export interface IMapValueJsDtsPb {
   sort: Record<string, Baz>;
@@ -41,6 +43,6 @@ export class MapValueJsDtsPb implements IMapValueJsDtsPb, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

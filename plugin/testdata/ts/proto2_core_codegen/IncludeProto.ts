@@ -49,7 +49,7 @@ export class Message implements IMessage, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -87,7 +87,7 @@ export namespace Message {
     }
 
     toWebpbAlias(): unknown {
-      return this;
+      return Webpb.toAlias(this, {});
     }
   }
 }

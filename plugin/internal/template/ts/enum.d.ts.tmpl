@@ -28,8 +28,8 @@ export type {{.className}}Name = keyof typeof {{.className}}ByName;
 {{- if .byValue}}
 
 export declare const {{.className}}ByValue: {
-{{- range .enums}}
-  readonly {{.value}}: "{{.name}}";
+{{- range .byValueEnums}}
+  readonly {{.key}}: "{{.name}}";
 {{- end}}
 };
 

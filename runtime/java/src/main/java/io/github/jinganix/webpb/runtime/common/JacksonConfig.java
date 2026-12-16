@@ -21,8 +21,10 @@ package io.github.jinganix.webpb.runtime.common;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyName;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.cfg.MapperConfig;
+import tools.jackson.databind.introspect.Annotated;
 import tools.jackson.databind.introspect.AnnotatedMember;
 import tools.jackson.databind.introspect.JacksonAnnotationIntrospector;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,6 +38,23 @@ public final class JacksonConfig {
         @Override
         public boolean hasIgnoreMarker(MapperConfig<?> config, AnnotatedMember member) {
           return super.hasIgnoreMarker(config, member) || member.hasAnnotation(InQuery.class);
+        }
+      };
+
+  // Path/query placeholders use proto field (Java member) names, while
+  // @JsonProperty renames members for the wire form. Ignoring explicit
+  // names in the URL mapper keeps formatUrl and updateMessage working for
+  // messages that use field_annotation: '@JsonProperty("{{_ALIAS_}}")'.
+  private static final JacksonAnnotationIntrospector FIELD_NAME_INTROSPECTOR =
+      new JacksonAnnotationIntrospector() {
+        @Override
+        public PropertyName findNameForSerialization(MapperConfig<?> config, Annotated member) {
+          return PropertyName.USE_DEFAULT;
+        }
+
+        @Override
+        public PropertyName findNameForDeserialization(MapperConfig<?> config, Annotated member) {
+          return PropertyName.USE_DEFAULT;
         }
       };
 
@@ -86,6 +105,9 @@ public final class JacksonConfig {
    * @return {@link ObjectMapper}
    */
   public static ObjectMapper createUrlObjectMapper() {
-    return JsonMapper.builder().configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false).build();
+    return JsonMapper.builder()
+        .configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false)
+        .annotationIntrospector(FIELD_NAME_INTROSPECTOR)
+        .build();
   }
 }

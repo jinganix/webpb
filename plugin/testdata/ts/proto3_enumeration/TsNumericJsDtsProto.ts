@@ -2,6 +2,8 @@
 // https://github.com/jinganix/webpb
 // TsNumericJsDts.proto
 
-export type { Foo } from "./Foo";
+import type { Foo } from "./Foo";
+
+export type { Foo };
 
 export { FooValues } from "./Foo.js";

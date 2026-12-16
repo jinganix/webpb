@@ -8,7 +8,7 @@ import (
 
 // GetAutoAliases returns auto-generated alias names for message fields.
 func GetAutoAliases(all []protoreflect.FileDescriptor, msg protoreflect.MessageDescriptor) map[string]string {
-	messages := append(GetExtendedMessages(msg), msg)
+	messages := append(GetExtendedMessagesIn(all, msg), msg)
 	names := make(map[string]struct{})
 	for _, messageDesc := range messages {
 		for _, field := range GetMemberFields(all, messageDesc) {
@@ -52,7 +52,7 @@ func GetAutoAliases(all []protoreflect.FileDescriptor, msg protoreflect.MessageD
 
 // CheckAliasReserve returns an error when alias_reserve is not greater than the max field number.
 func CheckAliasReserve(all []protoreflect.FileDescriptor, msg protoreflect.MessageDescriptor) error {
-	messages := append(GetExtendedMessages(msg), msg)
+	messages := append(GetExtendedMessagesIn(all, msg), msg)
 	for _, messageDesc := range messages {
 		reserve := GetMessageOpts(messageDesc, HasMessageOpt).GetOpt().GetAliasReserve()
 		if reserve == 0 {

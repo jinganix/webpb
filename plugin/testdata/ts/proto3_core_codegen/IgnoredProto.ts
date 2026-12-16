@@ -37,6 +37,6 @@ export class IgnoreTest implements IIgnoreTest, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

@@ -17,15 +17,15 @@ export const {{.className}}ByName = {
 {{- range .enums}}
   {{.name}}: {{.value}},
 {{- end}}
-} as const;
+};
 {{- end}}
 {{- if .byValue}}
 
 export const {{.className}}ByValue = {
-{{- range .enums}}
-  {{.value}}: "{{.name}}",
+{{- range .byValueEnums}}
+  {{.key}}: "{{.name}}",
 {{- end}}
-} as const;
+};
 {{- end}}
 {{- if and .helpers .byName}}
 

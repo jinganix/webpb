@@ -30,6 +30,7 @@ export class ImportTest
     Webpb.assign(p, this, []);
     p?.no_package &&
       (this.no_package = NoPackageProto.NoPackage.create(p.no_package));
+    p?.test && (this.test = NoPackageProto.NoPackageTest.create(p.test));
     this.webpbMeta = () =>
       ({
         class: "ImportTest",
@@ -44,10 +45,13 @@ export class ImportTest
   }
 
   static fromAlias(data?: unknown): ImportTest {
-    const p = data as Record<string, unknown>;
+    const p = Webpb.toAlias(data, {}) as Record<string, unknown>;
     p?.no_package &&
       (p.no_package = NoPackageProto.NoPackage.fromAlias(p.no_package));
-    return Object.assign(new ImportTest(), p);
+    p?.test && (p.test = NoPackageProto.NoPackageTest.fromAlias(p.test));
+    const result = new ImportTest();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {

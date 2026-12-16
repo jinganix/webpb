@@ -37,7 +37,7 @@ export class NoPackageTest implements INoPackageTest, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -75,9 +75,11 @@ export class NoPackage implements INoPackage, Webpb.WebpbMessage {
   }
 
   static fromAlias(data?: unknown): NoPackage {
-    const p = data as Record<string, unknown>;
+    const p = Webpb.toAlias(data, {}) as Record<string, unknown>;
     p?.test && (p.test = NoPackageTest.fromAlias(p.test));
-    return Object.assign(new NoPackage(), p);
+    const result = new NoPackage();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {

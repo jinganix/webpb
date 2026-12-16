@@ -38,6 +38,8 @@ public enum Dump {
   proto2_message_extends,
   /** Proto2 imports fixture. */
   proto2_imports,
+  /** Proto2 message augment fixture. */
+  proto2_message_augment,
   /** Proto3 alias skip fixture. */
   proto3_alias_skip,
   /** Proto3 auto alias fixture. */
@@ -53,7 +55,9 @@ public enum Dump {
   /** Proto3 message extends fixture. */
   proto3_message_extends,
   /** Proto3 imports fixture. */
-  proto3_imports;
+  proto3_imports,
+  /** Proto3 message augment fixture. */
+  proto3_message_augment;
 
   private final String dumpName;
 

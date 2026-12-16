@@ -1,3 +1,16 @@
+import type {
+  {{.className}},
+{{- if .autoAlias}}
+  {{.aliasPrefix}}{{.className}},
+{{- end}}
+{{- if .byName}}
+  {{.className}}Name,
+{{- end}}
+{{- if .byValue}}
+  {{.className}}ByValueKey,
+{{- end}}
+} from "./{{.fileName}}";
+
 export type {
   {{.className}},
 {{- if .autoAlias}}
@@ -9,7 +22,7 @@ export type {
 {{- if .byValue}}
   {{.className}}ByValueKey,
 {{- end}}
-} from "./{{.className}}";
+};
 
 export {
   {{.className}}Values,
@@ -28,4 +41,4 @@ export {
 {{- if and .helpers .byValue}}
   {{.helperPrefix}}ToName,
 {{- end}}
-} from "./{{.className}}.js";
+} from "./{{.fileName}}.js";

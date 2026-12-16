@@ -37,7 +37,7 @@ export class Item implements IItem, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -75,12 +75,14 @@ export class RepeatedMessageValid
   }
 
   static fromAlias(data?: unknown): RepeatedMessageValid {
-    const p = data as Record<string, unknown>;
+    const p = Webpb.toAlias(data, {}) as Record<string, unknown>;
     p?.items &&
       (p.items = (p.items as Webpb.WebpbMessage[]).map((x) =>
         Item.fromAlias(x),
       ));
-    return Object.assign(new RepeatedMessageValid(), p);
+    const result = new RepeatedMessageValid();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {

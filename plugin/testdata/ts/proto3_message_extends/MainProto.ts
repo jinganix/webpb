@@ -46,7 +46,7 @@ export class Main1
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -89,7 +89,7 @@ export class Main2
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -132,11 +132,11 @@ export class Main3
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
-export interface IMain4 extends ICustom {
+export interface IMain4 {
   foo_2?: number | null;
   bar_2?: string | null;
 }
@@ -172,6 +172,6 @@ export class Main4 extends Custom implements IMain4, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

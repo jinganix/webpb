@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jinganix/webpb/plugin/internal/commons"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -25,6 +26,24 @@ func GetGenericDescriptor(field protoreflect.FieldDescriptor) protoreflect.Descr
 		return field.Enum()
 	}
 	return field.Message()
+}
+
+// EnumDefaultNumber returns the numeric value of an enum field's
+// explicit default. Cross-file enum fields carry placeholder enum
+// descriptors whose Default() collapses to 0, so prefer parsing the
+// default_value name from the field's descriptor proto against the
+// resolved enum; fall back to Default().Enum() when unresolvable.
+func EnumDefaultNumber(field protoreflect.FieldDescriptor, enumDesc protoreflect.EnumDescriptor) protoreflect.EnumNumber {
+	if enumDesc != nil {
+		if pb := protodesc.ToFieldDescriptorProto(field); pb != nil {
+			if name := pb.GetDefaultValue(); name != "" {
+				if ev := enumDesc.Values().ByName(protoreflect.Name(name)); ev != nil {
+					return ev.Number()
+				}
+			}
+		}
+	}
+	return field.Default().Enum()
 }
 
 // ResolveNestedTypes returns descriptor and all nested message types.
@@ -82,6 +101,20 @@ func endsWithName(fullName, name string) bool {
 	return true
 }
 
+// ResolveMessagePreferFile resolves a free-form message name preferring
+// the from-descriptor's own file (proto scoping: an unqualified name
+// means the same-package type), falling back to the whole file set.
+// Resolving across all files first picks an unrelated same-named type
+// from another package when both exist.
+func ResolveMessagePreferFile(files []protoreflect.FileDescriptor, from protoreflect.Descriptor, name string) protoreflect.MessageDescriptor {
+	if from != nil && from.ParentFile() != nil {
+		if found := ResolveMessage([]protoreflect.FileDescriptor{from.ParentFile()}, name); found != nil {
+			return found
+		}
+	}
+	return ResolveMessage(files, name)
+}
+
 // ResolveMessage finds a message descriptor by suffix name.
 func ResolveMessage(descriptors []protoreflect.FileDescriptor, name string) protoreflect.MessageDescriptor {
 	return resolveMessageVisited(descriptors, name, map[string]struct{}{})
@@ -100,6 +133,15 @@ func resolveMessageVisited(descriptors []protoreflect.FileDescriptor, name strin
 		for i := 0; i < msgs.Len(); i++ {
 			if endsWithName(string(msgs.Get(i).FullName()), name) {
 				return msgs.Get(i)
+			}
+		}
+		// Nested messages (e.g. extends: "Outer.Inner") only match after
+		// the top-level pass, so existing top-level matches keep winning.
+		for i := 0; i < msgs.Len(); i++ {
+			for _, nested := range ResolveNestedTypes(msgs.Get(i))[1:] {
+				if endsWithName(string(nested.FullName()), name) {
+					return nested.(protoreflect.MessageDescriptor)
+				}
 			}
 		}
 		deps := make([]protoreflect.FileDescriptor, fd.Imports().Len())
@@ -127,10 +169,10 @@ func resolveEnumVisited(descriptors []protoreflect.FileDescriptor, name string, 
 			continue
 		}
 		visited[fd.Path()] = struct{}{}
-		enums := fd.Enums()
-		for i := 0; i < enums.Len(); i++ {
-			if endsWithName(string(enums.Get(i).FullName()), name) {
-				return enums.Get(i)
+		// collectFileEnums lists top-level enums first, then nested ones.
+		for _, enum := range collectFileEnums(fd) {
+			if endsWithName(string(enum.FullName()), name) {
+				return enum
 			}
 		}
 		deps := make([]protoreflect.FileDescriptor, fd.Imports().Len())
@@ -242,8 +284,11 @@ func ResolveDescriptorFile(root protoreflect.FileDescriptor, descriptor protoref
 				}
 			}
 		}
-		for i := 0; i < fd.Enums().Len(); i++ {
-			if string(fd.Enums().Get(i).FullName()) == target {
+		// Nested enums (Outer.Kind) are not top-level file enums; a
+		// placeholder nested-enum descriptor otherwise resolves to no
+		// declaring file and its importer falls back to the bare name.
+		for _, enum := range collectFileEnums(fd) {
+			if string(enum.FullName()) == target {
 				return fd
 			}
 		}
@@ -280,8 +325,8 @@ func ResolveDeclaringFile(files []protoreflect.FileDescriptor, descriptor protor
 				}
 			}
 		}
-		for i := 0; i < fd.Enums().Len(); i++ {
-			if string(fd.Enums().Get(i).FullName()) == target {
+		for _, enum := range collectFileEnums(fd) {
+			if string(enum.FullName()) == target {
 				return fd
 			}
 		}
@@ -380,24 +425,72 @@ func Validation(group commons.SegmentGroup, descriptor protoreflect.MessageDescr
 func validateAccessor(accessor string, descriptor protoreflect.MessageDescriptor, files []protoreflect.FileDescriptor) bool {
 	names := strings.Split(accessor, ".")
 	for i, name := range names {
-		field := descriptor.Fields().ByName(protoreflect.Name(name))
+		field := findMemberField(files, descriptor, name)
 		if field == nil {
 			return false
 		}
 		if i == len(names)-1 {
+			// A map as the final placeholder segment has no agreed
+			// rendering: TS query() expands entries, Go PathValue
+			// dumps "map[k:v]", and the Java runtime throws trying
+			// to coerce an ObjectNode to String. Message-typed and
+			// bytes finals are the same problem (TS "[object Object]",
+			// Go struct dump, Java coercion throw / base64 for bytes).
+			// Reject at codegen like traversal through a map;
+			// repeated scalar/enum finals stay supported via joining.
+			if field.IsMap() {
+				return false
+			}
+			switch field.Kind() {
+			case protoreflect.MessageKind, protoreflect.GroupKind, protoreflect.BytesKind:
+				return false
+			}
 			return true
 		}
-		if !IsMessage(field) {
+		// Traversing a repeated/map field has no single nested message to
+		// read the next segment from (map entry pseudo-fields key/value
+		// otherwise pass accidentally), so generators would silently
+		// render an empty segment; reject at codegen like other bad paths.
+		if field.IsList() || field.IsMap() || !IsMessage(field) {
 			return false
 		}
 		descriptor = field.Message()
-		if descriptor.Fields().ByName(protoreflect.Name(names[i+1])) == nil {
-			if resolved := FindMessageDescriptor(files, descriptor.FullName()); resolved != nil {
-				descriptor = resolved
-			}
+		if resolved := FindMessageDescriptor(files, descriptor.FullName()); resolved != nil {
+			descriptor = resolved
 		}
 	}
 	return true
+}
+
+// findMemberField looks up a field by proto name among the message's own,
+// extended and augment-contributed fields, so path placeholders may
+// reference fields contributed via extends/augment_of. The extends chain
+// is resolved across all files (not just the same file) because a child
+// message may extend a parent declared in an imported proto.
+func findMemberField(files []protoreflect.FileDescriptor, descriptor protoreflect.MessageDescriptor, name string) protoreflect.FieldDescriptor {
+	visited := map[string]struct{}{}
+	current := descriptor
+	for current != nil {
+		fullName := string(current.FullName())
+		if _, ok := visited[fullName]; ok {
+			break
+		}
+		visited[fullName] = struct{}{}
+		for _, field := range GetMemberFields(files, current) {
+			if string(field.Name()) == name {
+				return field
+			}
+		}
+		// No fallback to raw Fields(): that would accept omitted fields,
+		// which are not generated (Go struct / Java class), leaving the
+		// path renderer referencing a member that does not exist.
+		extends := GetMessageOpts(current, HasMessageOpt).GetOpt().GetExtends()
+		if extends == "" {
+			break
+		}
+		current = ResolveMessagePreferFile(files, current, extends)
+	}
+	return nil
 }
 
 // FindMessageDescriptor locates a message descriptor by full name across files.

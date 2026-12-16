@@ -4,9 +4,11 @@
 
 import * as Webpb from "webpb";
 
-export type { Bar } from "./Bar";
+import type { Bar } from "./BarTsEnum.Bar";
 
-export { BarValues } from "./Bar.js";
+export type { Bar };
+
+export { BarValues } from "./BarTsEnum.Bar.js";
 
 export interface IFooPb {
   type?: Bar | null;
@@ -41,6 +43,6 @@ export class FooPb implements IFooPb, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

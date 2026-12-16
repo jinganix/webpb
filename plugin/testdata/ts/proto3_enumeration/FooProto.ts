@@ -38,6 +38,6 @@ export class FooBarPb implements IFooBarPb, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }

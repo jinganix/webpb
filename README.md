@@ -192,7 +192,6 @@ Options are attached at file, message, enum, field, or enum-value level. Import 
 | `ts` | `enum_by_value` | Emit `XByValue` reverse map (number → name); default `false` |
 | `ts` | `enum_helpers` | Emit `xFromName` / `xToName` helpers when `by_name` / `by_value` maps exist; default `false` |
 | `ts` | `enum_emit_mode` | Enum output shape: `ts` (default), `js_dts`, or `ts_and_js_dts` |
-| `go` | `import` | Extra Go imports |
 | `go` | `int64_as_string` | Serialize `int64` / `uint64` fields as Go `string` |
 | `go` | `auto_alias` | Derive wire keys from proto field names (alias form, e.g. `a`, `b`, …) |
 | `go` | `enum_auto_alias` | Emit a `ConstX` alias enum type with `Alias()` / `Value()` conversions |
@@ -531,7 +530,7 @@ Optional configuration:
 ```kotlin
 webpb {
   webpbVersion = "0.0.44"      // defaults to the Gradle plugin version
-  protobufVersion = "4.36.2"   // com.google.protobuf:protoc version
+  protobufVersion = "4.37.0"   // com.google.protobuf:protoc version
   cleanOutput = false          // default true: delete output dir before generation
   localPluginPath = "/path/to/webpb-protoc-java" // skip Maven resolution
 }
@@ -544,7 +543,7 @@ Manual setup (without the convention plugin) is also supported:
 ```kotlin
 protobuf {
   protoc {
-    artifact = "com.google.protobuf:protoc:4.36.2"
+    artifact = "com.google.protobuf:protoc:4.37.0"
   }
   plugins {
     id("ts") {
@@ -567,7 +566,7 @@ Use [protobuf-maven-plugin](https://www.xolstice.org/protobuf-maven-plugin/) wit
 ```xml
 <properties>
   <webpb.version>0.0.44</webpb.version>
-  <protobuf.version>4.36.2</protobuf.version>
+  <protobuf.version>4.37.0</protobuf.version>
 </properties>
 
 <dependencies>

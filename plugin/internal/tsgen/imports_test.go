@@ -36,6 +36,50 @@ func TestImportEnumTypeCrossPackage(t *testing.T) {
 	}
 }
 
+func TestImportTypeDottedPackage(t *testing.T) {
+	t.Parallel()
+	imports := NewImports("ops.other", nil, nil, nil)
+	imports.SetTypePackages(map[string]string{
+		"ops.demo.Inner":  "ops.demo",
+		"ops.other.Outer": "ops.other",
+	})
+	if ref := imports.ImportType("ops.demo.Inner"); ref != "ops_demo.Inner" {
+		t.Fatalf("cross-package ref = %q, want ops_demo.Inner", ref)
+	}
+	if ref := imports.ImportType("ops.demo.IInner"); ref != "ops_demo.IInner" {
+		t.Fatalf("interface ref = %q, want ops_demo.IInner", ref)
+	}
+	if ref := imports.ImportType("ops.other.Outer"); ref != "Outer" {
+		t.Fatalf("same-package ref = %q, want Outer", ref)
+	}
+	got := imports.ToList()
+	found := false
+	for _, line := range got {
+		if line == `import * as ops_demo from "./ops.demo";` {
+			found = true
+		}
+		if line == `import * as ops from "./ops";` {
+			t.Fatalf("broken dotted-package import emitted: %s", line)
+		}
+	}
+	if !found {
+		t.Fatalf("expected ops_demo import, got %v", got)
+	}
+}
+
+func TestImportEnumTypeDottedPackage(t *testing.T) {
+	t.Parallel()
+	imports := NewImports("ops.other", nil, nil, nil)
+	imports.SetTypePackages(map[string]string{"ops.demo.Status": "ops.demo"})
+	if ref := imports.ImportEnumType("ops.demo.Status"); ref != "Status" {
+		t.Fatalf("enum ref = %q, want Status", ref)
+	}
+	got := imports.ToList()
+	if len(got) != 1 || got[0] != `import type { Status } from "./ops.demo";` {
+		t.Fatalf("unexpected imports: %v", got)
+	}
+}
+
 func TestImportEnumTypeSamePackage(t *testing.T) {
 	t.Parallel()
 	imports := NewImports("RepeatedEnumProto", nil, nil, nil)
@@ -71,6 +115,27 @@ func TestImportEnumTypeJsDts(t *testing.T) {
 	}
 	got := imports.ToList()
 	if len(got) != 1 || got[0] != `import type { Bar } from "./BarEnum";` {
+		t.Fatalf("unexpected imports: %v", got)
+	}
+}
+
+func TestImportEnumTypeNestedEnum(t *testing.T) {
+	t.Parallel()
+	imports := NewImports("other", nil, nil, nil)
+	imports.SetTypePackages(map[string]string{
+		"nest.M":       "nest",
+		"nest.M.Kind":  "nest",
+		"other.O":      "other",
+		"other.O.Kind": "other",
+	})
+	if ref := imports.ImportEnumType("nest.M.Kind"); ref != "M.Kind" {
+		t.Fatalf("cross-package nested enum ref = %q, want M.Kind", ref)
+	}
+	if ref := imports.ImportEnumType("other.O.Kind"); ref != "O.Kind" {
+		t.Fatalf("same-package nested enum ref = %q, want O.Kind", ref)
+	}
+	got := imports.ToList()
+	if len(got) != 1 || got[0] != `import type { M } from "./nest";` {
 		t.Fatalf("unexpected imports: %v", got)
 	}
 }

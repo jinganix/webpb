@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly PROTOC_VERSION="${1:-36.2}"
+readonly PROTOC_VERSION="${1:-37.0}"
 
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64)

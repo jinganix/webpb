@@ -1,4 +1,5 @@
 import utils.Vers.versionJacksonAnnotations
+import utils.Vers.versionJupiter
 import utils.Vers.versionLombok
 import utils.hierarchicalGroup
 
@@ -28,6 +29,7 @@ dependencies {
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("org.springframework.boot:spring-boot-starter-web")
   testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+  testRuntimeOnly("org.junit.platform:junit-platform-launcher:${versionJupiter}")
 }
 
 tasks.test {

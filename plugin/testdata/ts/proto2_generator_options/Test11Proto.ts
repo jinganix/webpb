@@ -36,9 +36,11 @@ export class Test11 implements ITest11, Webpb.WebpbMessage {
   }
 
   static fromAlias(data?: unknown): Test11 {
-    const p = data as Record<string, unknown>;
+    const p = Webpb.toAlias(data, {}) as Record<string, unknown>;
     p?.test11 && (p.test11 = Test11.fromAlias(p.test11));
-    return Object.assign(new Test11(), p);
+    const result = new Test11();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {

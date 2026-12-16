@@ -6,6 +6,7 @@ package webpbpb
 
 import (
 	"fmt"
+	webpb "github.com/jinganix/webpb/runtime/go"
 )
 
 type TenantStatusEnum int32
@@ -32,7 +33,7 @@ func (x TenantStatusEnum) String() string {
 const (
 	OptionalPresenceClass   = "OptionalPresence"
 	OptionalPresenceMethod  = "GET"
-	OptionalPresenceContext = "test"
+	OptionalPresenceContext = "/test"
 )
 
 type OptionalPresence struct {
@@ -46,4 +47,6 @@ func NewOptionalPresence() *OptionalPresence {
 func (m *OptionalPresence) WebpbClass() string   { return OptionalPresenceClass }
 func (m *OptionalPresence) WebpbMethod() string  { return OptionalPresenceMethod }
 func (m *OptionalPresence) WebpbContext() string { return OptionalPresenceContext }
-func (m *OptionalPresence) WebpbPath() string    { return fmt.Sprintf("/optional-presence/%v", m.Status) }
+func (m *OptionalPresence) WebpbPath() string {
+	return fmt.Sprintf("/optional-presence/%v", webpb.PathValue(m.Status))
+}

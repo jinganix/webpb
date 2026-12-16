@@ -223,15 +223,27 @@ func SubTypeSubValueStringSuperFromAliasAny(data map[string]any) (webpb.Message,
 var SubTypeSubValueSuperSubTypes = webpb.NewSubTypeRegistry()
 
 func init() {
-	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "SubTypeSubValueType.subTypeSubValue0", func(data map[string]any) (webpb.Message, error) {
+	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "0", func(data map[string]any) (webpb.Message, error) {
 		message := NewSubTypeSubValue1()
 		return message, webpb.Populate(data, message)
 	})
-	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "SubTypeSubValueType.subTypeSubValue1", func(data map[string]any) (webpb.Message, error) {
+	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "subTypeSubValue0", func(data map[string]any) (webpb.Message, error) {
+		message := NewSubTypeSubValue1()
+		return message, webpb.Populate(data, message)
+	})
+	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "1", func(data map[string]any) (webpb.Message, error) {
 		message := NewSubTypeSubValue2()
 		return message, webpb.Populate(data, message)
 	})
-	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "SubTypeSubValueType.subTypeSubValue2", func(data map[string]any) (webpb.Message, error) {
+	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "subTypeSubValue1", func(data map[string]any) (webpb.Message, error) {
+		message := NewSubTypeSubValue2()
+		return message, webpb.Populate(data, message)
+	})
+	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "2", func(data map[string]any) (webpb.Message, error) {
+		message := NewSubTypeSubValue2()
+		return message, webpb.Populate(data, message)
+	})
+	SubTypeSubValueSuperSubTypes.Register("SubTypeSubValueSuper", "subTypeSubValue2", func(data map[string]any) (webpb.Message, error) {
 		message := NewSubTypeSubValue2()
 		return message, webpb.Populate(data, message)
 	})

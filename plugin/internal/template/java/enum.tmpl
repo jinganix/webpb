@@ -22,7 +22,7 @@ public enum {{.className}}{{if hasContent .implements}} implements{{range $i, $i
 
   public static {{.className}} fromValue({{.valueType}} value) {
     switch (value) {
-{{range .enums}}    case {{.value}}:
+{{range .valueCases}}    case {{.value}}:
       return {{.name}};
 {{end}}    default:
       return null;

@@ -7,12 +7,18 @@ import * as SubTypeSubValueProto from "./SubTypeSubValueProto";
 SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases[
   SubTypeSubValueProto.SubTypeSubValueType.subTypeSubValue0
 ] = SubTypeSubValueProto.SubTypeSubValue1.fromAlias;
+SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases["subTypeSubValue0"] =
+  SubTypeSubValueProto.SubTypeSubValue1.fromAlias;
 SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases[
   SubTypeSubValueProto.SubTypeSubValueType.subTypeSubValue1
 ] = SubTypeSubValueProto.SubTypeSubValue2.fromAlias;
+SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases["subTypeSubValue1"] =
+  SubTypeSubValueProto.SubTypeSubValue2.fromAlias;
 SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases[
   SubTypeSubValueProto.SubTypeSubValueType.subTypeSubValue2
 ] = SubTypeSubValueProto.SubTypeSubValue2.fromAlias;
+SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases["subTypeSubValue2"] =
+  SubTypeSubValueProto.SubTypeSubValue2.fromAlias;
 SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases["foo"] =
   SubTypeSubValueProto.SubTypeSubValue4.fromAlias;
 SubTypeSubValueProto.SubTypeSubValueSuper.fromAliases["foo.bar"] =

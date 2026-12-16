@@ -37,7 +37,7 @@ export class Level3 implements ILevel3, Webpb.WebpbMessage {
   }
 
   toWebpbAlias(): unknown {
-    return this;
+    return Webpb.toAlias(this, {});
   }
 }
 
@@ -84,14 +84,15 @@ export class Level2 implements ILevel2, Webpb.WebpbMessage {
       (p.test3 = (p.test3 as Webpb.WebpbMessage[]).map((x) =>
         Level3.fromAlias(x),
       ));
-    return Object.assign(new Level2(), p);
+    const result = new Level2();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
     const p = Webpb.toAlias(this, {
       test2: "b",
     }) as Record<string, unknown>;
-    p.b && (p.b = (p.b as Webpb.WebpbMessage).toWebpbAlias());
     return p;
   }
 }
@@ -156,7 +157,9 @@ export class Level1 implements ILevel1, Webpb.WebpbMessage {
       (p.test5 = Webpb.mapValues(p.test5, (x) => Level3.fromAlias(x)));
     p?.test6 &&
       (p.test6 = Webpb.mapValues(p.test6, (x) => Level3.fromAlias(x)));
-    return Object.assign(new Level1(), p);
+    const result = new Level1();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
@@ -164,7 +167,6 @@ export class Level1 implements ILevel1, Webpb.WebpbMessage {
       test1: "a",
       test5: "e",
     }) as Record<string, unknown>;
-    p.e && (p.e = Webpb.mapValues(p.e, (x) => x.toWebpbAlias()));
     return p;
   }
 }

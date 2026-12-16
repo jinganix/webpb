@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jinganix/webpb/plugin/internal/gogen"
+	"github.com/jinganix/webpb/plugin/internal/pluginutil"
 	"github.com/jinganix/webpb/plugin/internal/testutil"
 )
 
@@ -37,12 +38,22 @@ func generateGoFiles(t *testing.T, dump string) map[string]string {
 			packageName = generator.PackageFor(fd, options)
 		}
 		if output.Content != "" {
+			// Dumps of the message_extends cases contain two BaseType.proto
+			// files whose generated output shares a name; the real plugin
+			// rejects the request, but these goldens keep the last file to
+			// exercise per-proto generation. Command-level tests cover the
+			// plugin's duplicate-file rejection.
 			files[output.Name] = output.Content
 		}
 	}
 	if len(files) > 0 && packageName != "" {
 		helpers := generator.HelpersFile(packageName)
 		files[helpers.Name] = helpers.Content
+	}
+	// The real plugin rejects case-insensitive output collisions; the
+	// golden harness must fail on the same request too.
+	if err := pluginutil.CheckOutputCollisions(files); err != nil {
+		t.Fatalf("output collision: %v", err)
 	}
 	return files
 }

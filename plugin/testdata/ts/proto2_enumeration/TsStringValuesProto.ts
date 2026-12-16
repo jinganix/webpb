@@ -30,5 +30,5 @@ export const TokenTypeByName = {
 export type TokenTypeName = keyof typeof TokenTypeByName;
 
 export function tokenTypeFromName(name: TokenTypeName): TokenType {
-  return TokenTypeByName[name];
+  return TokenTypeByName[name] as TokenType;
 }

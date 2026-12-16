@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.DescriptorProtos;
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.EnumDescriptor;
 import com.google.protobuf.Descriptors.EnumValueDescriptor;
@@ -41,9 +42,11 @@ import io.github.jinganix.webpb.utilities.descriptor.WebpbExtend.EnumValueOpts;
 import io.github.jinganix.webpb.utilities.descriptor.WebpbExtend.FieldOpts;
 import io.github.jinganix.webpb.utilities.descriptor.WebpbExtend.FileOpts;
 import io.github.jinganix.webpb.utilities.descriptor.WebpbExtend.MessageOpts;
+import io.github.jinganix.webpb.utilities.descriptor.WebpbExtend.OptEnumValueOpts;
 import io.github.jinganix.webpb.utilities.test.TestUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.mockito.MockedStatic;
 
 @DisplayName("OptionUtils")
@@ -306,6 +309,62 @@ class OptionUtilsTest {
   }
 
   @Test
+  @DisplayName("should tolerate null descriptors like getOpts")
+  void shouldTolerateNullDescriptors() {
+    // getOpts returns the default instance for a null descriptor;
+    // the helpers built on it dereferenced the descriptor anyway
+    // (isStringValue -> getValues, getExtendedMessages ->
+    // getFullName) and threw NullPointerException instead.
+    assertThat(OptionUtils.isStringValue(null)).isFalse();
+    assertThat(OptionUtils.getExtendedMessages(null)).isEmpty();
+    assertThat(OptionUtils.getAllFields(null)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("should detect string value enum when only value is explicit empty string")
+  void shouldDetectStringValueEnumWhenOnlyValueIsExplicitEmptyString() throws Exception {
+    // Given: an enum whose only value option is an explicitly declared
+    // empty wire string (value: ""). Presence, not non-empty, marks it
+    // string-valued (matching the Go core IsStringValue check).
+    ByteString valueOpts =
+        EnumValueOpts.newBuilder()
+            .setOpt(OptEnumValueOpts.newBuilder().setValue("").build())
+            .build()
+            .toByteString();
+    DescriptorProtos.EnumValueOptions options =
+        DescriptorProtos.EnumValueOptions.newBuilder()
+            .setUnknownFields(
+                com.google.protobuf.UnknownFieldSet.newBuilder()
+                    .addField(
+                        1001,
+                        com.google.protobuf.UnknownFieldSet.Field.newBuilder()
+                            .addLengthDelimited(valueOpts)
+                            .build())
+                    .build())
+            .build();
+    DescriptorProtos.FileDescriptorProto file =
+        DescriptorProtos.FileDescriptorProto.newBuilder()
+            .setName("EmptyWireEnum.proto")
+            .setPackage("test.emptywire")
+            .setSyntax("proto2")
+            .addEnumType(
+                DescriptorProtos.EnumDescriptorProto.newBuilder()
+                    .setName("Status")
+                    .addValue(
+                        DescriptorProtos.EnumValueDescriptorProto.newBuilder()
+                            .setName("STATUS_OFF")
+                            .setNumber(0)
+                            .setOptions(options)
+                            .build())
+                    .build())
+            .build();
+    FileDescriptor descriptor = FileDescriptor.buildFrom(file, new FileDescriptor[0]);
+
+    // When / Then
+    assertThat(OptionUtils.isStringValue(descriptor.findEnumTypeByName("Status"))).isTrue();
+  }
+
+  @Test
   @DisplayName("should throw when duplicated fields exist")
   void shouldThrowWhenDuplicatedFieldsExist() {
     // Given
@@ -328,5 +387,58 @@ class OptionUtilsTest {
 
     // When / Then
     assertThatCode(() -> OptionUtils.checkDuplicatedFields(descriptor)).doesNotThrowAnyException();
+  }
+
+  @Test
+  @Timeout(10)
+  @DisplayName("should terminate on extends cycle")
+  void shouldTerminateOnExtendsCycle() throws Exception {
+    // Given: A extends B and B extends A (extends is an unvalidated string).
+    java.util.function.Function<String, DescriptorProtos.DescriptorProto> message =
+        target ->
+            DescriptorProtos.DescriptorProto.newBuilder()
+                .setName(target.equals("B") ? "A" : "B")
+                .setOptions(
+                    DescriptorProtos.MessageOptions.newBuilder()
+                        .setUnknownFields(
+                            com.google.protobuf.UnknownFieldSet.newBuilder()
+                                .addField(
+                                    1000,
+                                    com.google.protobuf.UnknownFieldSet.Field.newBuilder()
+                                        .addLengthDelimited(
+                                            MessageOpts.newBuilder()
+                                                .setOpt(
+                                                    io.github.jinganix.webpb.utilities.descriptor
+                                                        .WebpbExtend.OptMessageOpts.newBuilder()
+                                                        .setExtends(target)
+                                                        .build())
+                                                .build()
+                                                .toByteString())
+                                        .build())
+                                .build())
+                        .build())
+                .addField(
+                    DescriptorProtos.FieldDescriptorProto.newBuilder()
+                        .setName("v")
+                        .setNumber(1)
+                        .setLabel(DescriptorProtos.FieldDescriptorProto.Label.LABEL_OPTIONAL)
+                        .setType(DescriptorProtos.FieldDescriptorProto.Type.TYPE_STRING)
+                        .build())
+                .build();
+    FileDescriptor file =
+        FileDescriptor.buildFrom(
+            DescriptorProtos.FileDescriptorProto.newBuilder()
+                .setName("cycle.proto")
+                .setPackage("test")
+                .setSyntax("proto2")
+                .addMessageType(message.apply("B"))
+                .addMessageType(message.apply("A"))
+                .build(),
+            new FileDescriptor[0]);
+
+    // When / Then
+    assertThat(OptionUtils.getExtendedMessages(file.findMessageTypeByName("A")))
+        .extracting(Descriptor::getFullName)
+        .containsExactly("test.B");
   }
 }

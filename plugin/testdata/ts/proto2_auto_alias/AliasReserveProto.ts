@@ -3,7 +3,6 @@
 // AliasReserve.proto
 
 import * as Webpb from "webpb";
-import * as AliasReserveProto from "./AliasReserveProto";
 
 export interface IAliasReserveParent {
   foo_1: number;
@@ -39,23 +38,25 @@ export class AliasReserveParent
     const p = Webpb.toAlias(data, {
       a: "foo_1",
     }) as Record<string, unknown>;
-    return Object.assign(new AliasReserveParent(), p);
+    const result = new AliasReserveParent();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {
+    const p = Webpb.toAlias(this, {
       foo_1: "a",
-    });
+    }) as Record<string, unknown>;
+    return p;
   }
 }
 
-export interface IAliasReserveChild
-  extends AliasReserveProto.IAliasReserveParent {
+export interface IAliasReserveChild extends IAliasReserveParent {
   foo_2: number;
 }
 
 export class AliasReserveChild
-  extends AliasReserveProto.AliasReserveParent
+  extends AliasReserveParent
   implements IAliasReserveChild, Webpb.WebpbMessage
 {
   foo_2!: number;
@@ -87,13 +88,16 @@ export class AliasReserveChild
       a: "foo_1",
       f: "foo_2",
     }) as Record<string, unknown>;
-    return Object.assign(new AliasReserveChild(), p);
+    const result = new AliasReserveChild();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {
+    const p = Webpb.toAlias(this, {
       foo_1: "a",
       foo_2: "f",
-    });
+    }) as Record<string, unknown>;
+    return p;
   }
 }

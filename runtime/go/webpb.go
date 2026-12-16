@@ -6,6 +6,7 @@ package webpb
 import (
 	"encoding/base64"
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"strconv"
@@ -68,6 +69,9 @@ func structToAlias(value reflect.Value) map[string]any {
 			continue
 		}
 		field := value.Field(i)
+		if !field.CanInterface() {
+			continue
+		}
 		if isUnset(field) {
 			continue
 		}
@@ -136,6 +140,14 @@ func toAliasValue(value reflect.Value) any {
 		if message, ok := value.Interface().(Message); ok {
 			return ToAlias(message)
 		}
+		// Tagged structs that are not messages (well-known types such
+		// as timestamppb.Timestamp) convert to their alias map so a
+		// JSON/CBOR codec emits wire keys instead of Go field names.
+		// Untagged structs (time.Time, anypb-style plain values) keep
+		// the historical pass-through for in-memory round-trips.
+		if hasAliasFields(value.Type()) {
+			return structToAlias(value)
+		}
 		return value.Interface()
 	default:
 		return value.Interface()
@@ -160,6 +172,9 @@ func populateStruct(data map[string]any, value reflect.Value) error {
 	typ := value.Type()
 	index := map[string]int{}
 	for i := 0; i < typ.NumField(); i++ {
+		if !value.Field(i).CanSet() {
+			continue
+		}
 		if key, ok := aliasKey(typ.Field(i)); ok {
 			index[key] = i
 		}
@@ -179,9 +194,75 @@ func populateStruct(data map[string]any, value reflect.Value) error {
 	return nil
 }
 
+// toAnyMap converts any map shape (map[string]any from JSON, typed Go
+// maps, map[any]any from CBOR decoders) to map[string]any with
+// stringified keys, so Populate accepts the same inputs for maps and
+// nested structs that the slice branch accepts for slices.
+func toAnyMap(raw any) (map[string]any, bool) {
+	if record, ok := raw.(map[string]any); ok {
+		return record, true
+	}
+	rv := reflect.ValueOf(raw)
+	if rv.Kind() != reflect.Map {
+		return nil, false
+	}
+	record := make(map[string]any, rv.Len())
+	iter := rv.MapRange()
+	for iter.Next() {
+		key := iter.Key()
+		for key.Kind() == reflect.Interface {
+			if key.IsNil() {
+				return nil, false
+			}
+			key = key.Elem()
+		}
+		var keyString string
+		if key.Kind() == reflect.String {
+			keyString = key.String()
+		} else {
+			keyString = fmt.Sprint(key.Interface())
+		}
+		record[keyString] = iter.Value().Interface()
+	}
+	return record, true
+}
+
 func setValue(field reflect.Value, raw any) error {
+	// Nil elements produced by ToAlias (e.g. a nil *Nested in a slice or map)
+	// leave the fresh zero value in place, matching populateStruct's
+	// top-level nil skip; otherwise ToAlias output cannot round-trip.
+	if raw == nil {
+		return nil
+	}
+	// Interface fields (any, or a Message-typed interface) take the wire
+	// value as-is when it implements the interface: ToAlias emits any
+	// fields verbatim, so Populate must accept them back or the
+	// round-trip fails with "unsupported kind interface".
+	if field.Kind() == reflect.Interface {
+		if !field.CanSet() {
+			return fmt.Errorf("cannot set interface field of type %s", field.Type())
+		}
+		rv := reflect.ValueOf(raw)
+		if rv.Type().Implements(field.Type()) {
+			field.Set(rv)
+			return nil
+		}
+		return fmt.Errorf("value of type %T does not implement %s", raw, field.Type())
+	}
 	if message, ok := raw.(Message); ok {
 		return setMessage(field, message)
+	}
+	// Non-Message structs pass through ToAlias as-is (well-known types
+	// like anypb.Any); assign them back directly instead of expecting a
+	// map, so an in-memory ToAlias -> Populate round-trip preserves them.
+	rawValue := reflect.ValueOf(raw)
+	if field.CanSet() && rawValue.Type() == field.Type() {
+		field.Set(rawValue)
+		return nil
+	}
+	if field.Kind() == reflect.Struct && rawValue.Kind() == reflect.Pointer && !rawValue.IsNil() && rawValue.Elem().Type() == field.Type() {
+		field.Set(rawValue.Elem())
+		return nil
 	}
 	switch field.Kind() {
 	case reflect.Pointer:
@@ -190,7 +271,7 @@ func setValue(field reflect.Value, raw any) error {
 		}
 		return setValue(field.Elem(), raw)
 	case reflect.Struct:
-		nested, ok := raw.(map[string]any)
+		nested, ok := toAnyMap(raw)
 		if !ok {
 			return fmt.Errorf("expected object, got %T", raw)
 		}
@@ -204,20 +285,25 @@ func setValue(field reflect.Value, raw any) error {
 			field.SetBytes(bytes)
 			return nil
 		}
-		items, ok := raw.([]any)
-		if !ok {
+		// Accept any slice/array (e.g. []string from a Go caller), not just
+		// []any from JSON/CBOR decoding into interface{}.
+		rawValue := reflect.ValueOf(raw)
+		if rawValue.Kind() != reflect.Slice && rawValue.Kind() != reflect.Array {
 			return fmt.Errorf("expected array, got %T", raw)
 		}
-		slice := reflect.MakeSlice(field.Type(), len(items), len(items))
-		for i, item := range items {
-			if err := setValue(slice.Index(i), item); err != nil {
+		slice := reflect.MakeSlice(field.Type(), rawValue.Len(), rawValue.Len())
+		for i := 0; i < rawValue.Len(); i++ {
+			if err := setValue(slice.Index(i), rawValue.Index(i).Interface()); err != nil {
 				return err
 			}
 		}
 		field.Set(slice)
 		return nil
 	case reflect.Map:
-		record, ok := raw.(map[string]any)
+		// Accept any map shape (typed Go maps, CBOR map[any]any), like the
+		// slice branch accepts any slice type; keys are stringified and
+		// then parsed to the field key type below.
+		record, ok := toAnyMap(raw)
 		if !ok {
 			return fmt.Errorf("expected object, got %T", raw)
 		}
@@ -254,6 +340,9 @@ func setValue(field reflect.Value, raw any) error {
 		if err != nil {
 			return err
 		}
+		if field.OverflowInt(value) {
+			return fmt.Errorf("integer %d overflows %s", value, field.Type())
+		}
 		field.SetInt(value)
 		return nil
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
@@ -261,12 +350,18 @@ func setValue(field reflect.Value, raw any) error {
 		if err != nil {
 			return err
 		}
+		if field.OverflowUint(value) {
+			return fmt.Errorf("unsigned integer %d overflows %s", value, field.Type())
+		}
 		field.SetUint(value)
 		return nil
 	case reflect.Float32, reflect.Float64:
 		value, err := toFloat64(raw)
 		if err != nil {
 			return err
+		}
+		if field.OverflowFloat(value) {
+			return fmt.Errorf("number %v overflows %s", value, field.Type())
 		}
 		field.SetFloat(value)
 		return nil
@@ -302,13 +397,242 @@ func setMessage(field reflect.Value, message Message) error {
 	}
 }
 
+// PathValue renders one placeholder value for a generated WebpbPath method.
+// Generated messages use pointer fields for proto2 required/optional and
+// proto3 optional scalars, so pointers are dereferenced before printing;
+// a nil pointer renders as an empty segment. The result is percent-encoded
+// like Java encodePathSegment / TS encodeURIComponent. Slice values are
+// joined with commas, mirroring TS String(array) for path segments;
+// query placeholders go through QuerySegment instead, which expands
+// repeated values to one key=value per element like TS query().
+func PathValue(value any) string {
+	if value == nil {
+		return ""
+	}
+	rv, ok := derefValue(reflect.ValueOf(value))
+	if !ok {
+		return ""
+	}
+	if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
+		parts := make([]string, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			parts[i] = sprintValue(rv.Index(i))
+		}
+		return urlEncode(strings.Join(parts, ","))
+	}
+	return urlEncode(sprintValue(rv))
+}
+
+// PathField renders a dotted placeholder accessor (e.g. "Test3.Test1") for a
+// generated WebpbPath method. Intermediate pointers are dereferenced
+// safely: a nil intermediate (unset nested message) renders as an empty
+// segment instead of panicking like a direct m.Test3.Test1 access would.
+// Map values are followed by string key. The final value is rendered by
+// PathValue, so pointers and slices behave as in PathValue.
+func PathField(value any, path string) string {
+	current, ok := pathFieldRaw(value, path)
+	if !ok {
+		return ""
+	}
+	return PathValue(current)
+}
+
+// PathFieldValue returns the raw value at a dotted placeholder accessor
+// (e.g. "Test3.Test1"), or nil when any step is missing. Generated
+// WebpbPath methods pass query placeholders through QuerySegment so a
+// repeated field expands to one key=value per element (matching TS
+// query() and the Java runtime) instead of PathValue's comma-joined
+// path-segment form.
+func PathFieldValue(value any, path string) any {
+	current, ok := pathFieldRaw(value, path)
+	if !ok {
+		return nil
+	}
+	return current
+}
+
+func pathFieldRaw(value any, path string) (any, bool) {
+	current := reflect.ValueOf(value)
+	for _, part := range strings.Split(path, ".") {
+		derefed, ok := derefValue(current)
+		if !ok || !derefed.IsValid() {
+			return nil, false
+		}
+		switch derefed.Kind() {
+		case reflect.Struct:
+			field := derefed.FieldByName(part)
+			if !field.IsValid() {
+				return nil, false
+			}
+			current = field
+		case reflect.Map:
+			if derefed.IsNil() {
+				return nil, false
+			}
+			if derefed.Type().Key().Kind() == reflect.String {
+				field := derefed.MapIndex(reflect.ValueOf(part).Convert(derefed.Type().Key()))
+				if !field.IsValid() {
+					return nil, false
+				}
+				current = field
+				continue
+			}
+			record, ok := toAnyMap(derefed.Interface())
+			if !ok {
+				return nil, false
+			}
+			next, ok := record[part]
+			if !ok || next == nil {
+				return nil, false
+			}
+			current = reflect.ValueOf(next)
+		case reflect.Slice, reflect.Array:
+			idx, err := strconv.Atoi(part)
+			if err != nil || idx < 0 || idx >= derefed.Len() {
+				return nil, false
+			}
+			current = derefed.Index(idx)
+		default:
+			return nil, false
+		}
+	}
+	if !current.IsValid() || !current.CanInterface() {
+		return nil, false
+	}
+	return current.Interface(), true
+}
+
+func derefValue(v reflect.Value) (reflect.Value, bool) {
+	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return v, false
+		}
+		v = v.Elem()
+	}
+	return v, true
+}
+
+func sprintValue(v reflect.Value) string {
+	derefed, ok := derefValue(v)
+	if !ok {
+		return ""
+	}
+	// Integer kinds (including generated enums, whose String() returns
+	// the member name) render numerically, like TS String(number) and
+	// the Java numeric JsonNode; fmt.Sprint would use the enum name.
+	switch derefed.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(derefed.Int(), 10)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.FormatUint(derefed.Uint(), 10)
+	case reflect.Float32, reflect.Float64:
+		return formatFloatJs(derefed.Float(), derefed.Kind() == reflect.Float32)
+	case reflect.Slice, reflect.Array:
+		// Nested slices join flat with commas, like TS String(array):
+		// String([Uint8Array([1,2])]) is "1,2", not Go's "[1 2]" that
+		// fmt.Sprint produced for [][]byte elements.
+		if isByteSlice(derefed) {
+			return bytesQueryValue(derefed)
+		}
+		parts := make([]string, derefed.Len())
+		for i := 0; i < derefed.Len(); i++ {
+			parts[i] = sprintValue(derefed.Index(i))
+		}
+		return strings.Join(parts, ",")
+	}
+	return fmt.Sprint(derefed.Interface())
+}
+
+// formatFloatJs renders a float the way TS String(number) does (and
+// therefore like the TS runtime in query paths): shortest round-trip
+// digits, plain decimal notation for exponents in (-6, 21], exponential
+// notation outside it with no leading-zero exponent, and "0" for both
+// zeroes. fmt's %v spelling (1e+20, 1e-07, 1.234e+08 for ordinary
+// magnitudes) diverges from TS for common values.
+func formatFloatJs(f float64, is32 bool) string {
+	switch {
+	case math.IsInf(f, 1):
+		return "Infinity"
+	case math.IsInf(f, -1):
+		return "-Infinity"
+	case math.IsNaN(f):
+		return "NaN"
+	case f == 0:
+		return "0"
+	}
+	bitSize := 64
+	if is32 {
+		bitSize = 32
+	}
+	neg := f < 0
+	if neg {
+		f = -f
+	}
+	// Shortest exponential form: d[.ddd]e±XX with the decimal point after
+	// the first digit. digits is the value's digit string and n the
+	// position of the decimal point relative to its first digit, as in
+	// ECMA-262 Number::toString.
+	text := strconv.FormatFloat(f, 'e', -1, bitSize)
+	mantissa, expText, _ := strings.Cut(text, "e")
+	exp, _ := strconv.Atoi(expText)
+	digits := strings.Replace(mantissa, ".", "", 1)
+	n := exp + 1
+	k := len(digits)
+	var out strings.Builder
+	if neg {
+		out.WriteByte('-')
+	}
+	switch {
+	case k <= n && n <= 21:
+		out.WriteString(digits)
+		out.WriteString(strings.Repeat("0", n-k))
+	case 0 < n && n <= 21:
+		out.WriteString(digits[:n])
+		out.WriteByte('.')
+		out.WriteString(digits[n:])
+	case -6 < n && n <= 0:
+		out.WriteString("0.")
+		out.WriteString(strings.Repeat("0", -n))
+		out.WriteString(digits)
+	default:
+		out.WriteByte(digits[0])
+		if k > 1 {
+			out.WriteByte('.')
+			out.WriteString(digits[1:])
+		}
+		out.WriteByte('e')
+		if exp >= 0 {
+			out.WriteByte('+')
+		}
+		out.WriteString(strconv.Itoa(exp))
+	}
+	return out.String()
+}
+
+func isByteSlice(value reflect.Value) bool {
+	return value.Type().Elem().Kind() == reflect.Uint8
+}
+
+// bytesQueryValue renders a byte slice the way TS String(Uint8Array)
+// does: decimal byte values joined with commas, as one parameter.
+func bytesQueryValue(value reflect.Value) string {
+	parts := make([]string, value.Len())
+	for i := 0; i < value.Len(); i++ {
+		parts[i] = sprintValue(value.Index(i))
+	}
+	return strings.Join(parts, ",")
+}
+
 // Query renders query parameters, matching the TypeScript runtime semantics.
 //
 // Parity with TS query(): outer keys are sorted; plain objects expand to
 // repeated keys `k=inner` (nil/"" inner value) or `k=inner,value` (otherwise)
-// with inner keys sorted. Go expands any map with string-kind key via
-// reflection and Sprints arbitrary values (TS String(value)); outer func/
-// chan/unsafe-pointer values are skipped like TS skips functions.
+// with inner keys sorted. Go expands any map via reflection, stringifying
+// keys like JS object keys (map[int32] keys sort as "1" < "10" < "2"),
+// and Sprints arbitrary values (TS String(value)); outer func/
+// chan/unsafe-pointer values are skipped like TS skips functions. Byte
+// slices render as one comma-joined decimal value, like TS String() of
+// a Uint8Array, not one parameter per byte.
 func Query(pre string, params map[string]any) string {
 	keys := make([]string, 0, len(params))
 	for key := range params {
@@ -317,9 +641,15 @@ func Query(pre string, params map[string]any) string {
 	sort.Strings(keys)
 	queries := make([]string, 0, len(params))
 	push := func(key, value string) {
-		if key != "" && value != "" {
-			queries = append(queries, key+"="+urlEncode(value))
+		if value == "" {
+			return
 		}
+		if key == "" {
+			// Flag-only segments ("?debug") emit the bare value, like TS/Java.
+			queries = append(queries, urlEncode(value))
+			return
+		}
+		queries = append(queries, key+"="+urlEncode(value))
 	}
 	for _, key := range keys {
 		value := params[key]
@@ -336,10 +666,43 @@ func Query(pre string, params map[string]any) string {
 				continue
 			}
 		}
+		// Generated proto2/proto3-optional fields are pointers; dereference so
+		// *int32/*string values render as their pointee, not an address.
+		if derefed, ok := derefValue(rvOuter); !ok {
+			continue
+		} else {
+			rvOuter = derefed
+			value = derefed.Interface()
+		}
+		if key == "" {
+			// Bare flag value; maps under an empty key have no "k=v" form
+			// and are skipped, matching TS query().
+			switch rvOuter.Kind() {
+			case reflect.Map:
+				continue
+			case reflect.Slice, reflect.Array:
+				if isByteSlice(rvOuter) {
+					push(key, bytesQueryValue(rvOuter))
+					break
+				}
+				// One bare segment per element, like TS query() and the
+				// Java repeated-parameter form.
+				for i := 0; i < rvOuter.Len(); i++ {
+					push(key, sprintValue(rvOuter.Index(i)))
+				}
+			default:
+				push(key, sprintValue(rvOuter))
+			}
+			continue
+		}
 		switch typed := value.(type) {
 		case []string:
-			if len(typed) > 0 {
-				push(key, strings.Join(typed, ","))
+			// One key=value per element (repeated parameters), matching
+			// TS query() and the Java server's collection handling.
+			// Comma-joining made the Java server store "a,b" as a single
+			// collection element.
+			for _, element := range typed {
+				push(key, element)
 			}
 		case map[string]string:
 			innerKeys := make([]string, 0, len(typed))
@@ -348,6 +711,12 @@ func Query(pre string, params map[string]any) string {
 			}
 			sort.Strings(innerKeys)
 			for _, mapKey := range innerKeys {
+				// An empty inner key emits nothing, matching the TS
+				// plain-object branch and the generic map branch below
+				// (which skips it); emitting ",value" here diverged.
+				if mapKey == "" {
+					continue
+				}
 				mapValue := typed[mapKey]
 				if mapValue == "" {
 					push(key, mapKey)
@@ -357,16 +726,18 @@ func Query(pre string, params map[string]any) string {
 			}
 		default:
 			rv := rvOuter
-			if rv.Kind() == reflect.Map && rv.Type().Key().Kind() == reflect.String {
-				// M1: generic map expansion, equivalent to TS isPlainObject branch.
-				// Key Kind==String, value arbitrary Sprint; nil/"" only pushes key.
+			if rv.Kind() == reflect.Map {
+				// Generic map expansion, equivalent to TS isPlainObject
+				// branch. Keys stringify like JS object keys (integer
+				// keys sort lexicographically after stringification);
+				// nil/"" values only push the key.
 				if rv.Len() == 0 {
 					continue
 				}
 				innerKeys := make([]string, 0, rv.Len())
 				keyValues := make(map[string]reflect.Value, rv.Len())
 				for _, mk := range rv.MapKeys() {
-					ks := mk.String()
+					ks := sprintValue(mk)
 					if _, ok := keyValues[ks]; !ok {
 						innerKeys = append(innerKeys, ks)
 					}
@@ -378,22 +749,29 @@ func Query(pre string, params map[string]any) string {
 						continue
 					}
 					mv := rv.MapIndex(keyValues[mapKey])
-					if !mv.IsValid() || isEmptyQueryValue(mv) {
+					// A nil value or an empty string counts as empty (TS
+					// empty inner value emits the key only); sprintValue
+					// alone would render ptr-to-"" as "a," because the
+					// derefed "" still joins with the comma.
+					mvDeref, derefOk := derefValue(mv)
+					if !mv.IsValid() || isEmptyQueryValue(mv) || !derefOk ||
+						!mvDeref.IsValid() ||
+						(mvDeref.Kind() == reflect.String && mvDeref.Len() == 0) {
 						push(key, mapKey)
 						continue
 					}
-					push(key, mapKey+","+fmt.Sprint(mv.Interface()))
+					push(key, mapKey+","+sprintValue(mv))
 				}
 			} else if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
-				if rv.Len() > 0 {
-					parts := make([]string, rv.Len())
+				if isByteSlice(rv) {
+					push(key, bytesQueryValue(rv))
+				} else {
 					for i := 0; i < rv.Len(); i++ {
-						parts[i] = fmt.Sprint(rv.Index(i).Interface())
+						push(key, sprintValue(rv.Index(i)))
 					}
-					push(key, strings.Join(parts, ","))
 				}
 			} else {
-				push(key, fmt.Sprint(value))
+				push(key, sprintValue(rvOuter))
 			}
 		}
 	}
@@ -401,6 +779,32 @@ func Query(pre string, params map[string]any) string {
 		return ""
 	}
 	return pre + strings.Join(queries, "&")
+}
+
+// QuerySegment renders one query placeholder (a single key/value pair)
+// exactly as Query would render that entry, without the leading prefix:
+// repeated values expand to one key=value per element joined with "&",
+// and nil/empty values render as "" so generated WebpbPath methods can
+// omit the segment entirely (matching TS query() and the Java runtime).
+func QuerySegment(key string, value any) string {
+	return Query("", map[string]any{key: value})
+}
+
+// JoinQuery joins rendered query segments with "&", prefixing "?" (pre)
+// only when at least one segment is present. Empty segments (omitted
+// placeholders) are dropped. Literal template segments pass through
+// verbatim as pre-rendered strings.
+func JoinQuery(pre string, segments ...string) string {
+	parts := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		if segment != "" {
+			parts = append(parts, segment)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return pre + strings.Join(parts, "&")
 }
 
 // isEmptyQueryValue reports whether a generic-map inner value counts as empty
@@ -425,18 +829,65 @@ func isEmptyQueryValue(v reflect.Value) bool {
 	}
 }
 
-// Getter reads a dotted path from a nested object, returning nil when absent.
+// Getter reads a dotted path from a nested object (map or struct,
+// mirroring the TypeScript runtime which walks any object), returning
+// nil when absent.
 func Getter(data any, path string) any {
 	current := data
 	for _, key := range strings.Split(path, ".") {
 		if key == "" {
 			continue
 		}
-		record, ok := current.(map[string]any)
-		if !ok {
+		value := reflect.ValueOf(current)
+		for value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
+			if value.IsNil() {
+				return nil
+			}
+			value = value.Elem()
+		}
+		if !value.IsValid() {
 			return nil
 		}
-		current = record[key]
+		if value.Kind() == reflect.Struct {
+			field := value.FieldByName(key)
+			if !field.IsValid() || !field.CanInterface() {
+				return nil
+			}
+			current = field.Interface()
+			continue
+		}
+		if value.Kind() == reflect.Slice || value.Kind() == reflect.Array {
+			idx, err := strconv.Atoi(key)
+			if err != nil || idx < 0 || idx >= value.Len() {
+				return nil
+			}
+			current = value.Index(idx).Interface()
+			continue
+		}
+		if value.Kind() == reflect.Map {
+			if value.Type().Key().Kind() == reflect.String {
+				mv := value.MapIndex(reflect.ValueOf(key).Convert(value.Type().Key()))
+				if !mv.IsValid() {
+					return nil
+				}
+				current = mv.Interface()
+				continue
+			}
+			// map[any]any (CBOR decoders) and other key types: walk the
+			// same stringified-key shape Populate accepts via toAnyMap,
+			// instead of returning nil for every nested lookup.
+			record, ok := toAnyMap(value.Interface())
+			if !ok {
+				return nil
+			}
+			next, ok := record[key]
+			if !ok {
+				return nil
+			}
+			current = next
+			continue
+		}
+		return nil
 	}
 	return current
 }
@@ -451,13 +902,43 @@ func MapValues(record map[string]any, mapping func(any) any) map[string]any {
 }
 
 func aliasKey(field reflect.StructField) (string, bool) {
+	// Unexported fields (including the blank identifier) can never be
+	// populated through reflection; indexing them used to panic in
+	// setValue instead of being skipped like unknown keys.
+	if field.PkgPath != "" || field.Name == "_" {
+		return "", false
+	}
 	if key, ok := field.Tag.Lookup("webpb"); ok && key != "" {
 		return key, true
 	}
 	if key, ok := field.Tag.Lookup("json"); ok && key != "" {
 		return strings.Split(key, ",")[0], true
 	}
+	// Well-known types (timestamppb.Timestamp, anypb.Any, ...) carry
+	// only protobuf tags; without this fallback their fields never
+	// matched incoming keys and were silently dropped.
+	if tag, ok := field.Tag.Lookup("protobuf"); ok {
+		for _, opt := range strings.Split(tag, ",") {
+			if strings.HasPrefix(opt, "name=") {
+				if name := strings.TrimPrefix(opt, "name="); name != "" {
+					return name, true
+				}
+			}
+		}
+	}
 	return "", false
+}
+
+// hasAliasFields reports whether a struct type carries any fields the
+// alias mapping can reach (generated messages and tagged structs like
+// the protobuf well-known types).
+func hasAliasFields(typ reflect.Type) bool {
+	for i := 0; i < typ.NumField(); i++ {
+		if _, ok := aliasKey(typ.Field(i)); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func toString(raw any) (string, error) {
@@ -528,9 +1009,22 @@ func toInt64(raw any) (int64, error) {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return value.Int(), nil
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if value.Uint() > math.MaxInt64 {
+			return 0, fmt.Errorf("unsigned integer %d overflows int64", value.Uint())
+		}
 		return int64(value.Uint()), nil
 	case reflect.Float32, reflect.Float64:
-		return int64(value.Float()), nil
+		f := value.Float()
+		// NaN comparisons are all false, so the range check alone let NaN
+		// through to an implementation-defined conversion; fractional
+		// values must not silently truncate either.
+		if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+			return 0, fmt.Errorf("number %v is not an integer", f)
+		}
+		if f >= 9223372036854775808.0 || f < -9223372036854775808.0 {
+			return 0, fmt.Errorf("number %v overflows int64", f)
+		}
+		return int64(f), nil
 	default:
 		return 0, fmt.Errorf("expected integer, got %T", raw)
 	}
@@ -542,11 +1036,21 @@ func toUint64(raw any) (uint64, error) {
 	}
 	switch value := reflect.ValueOf(raw); value.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if value.Int() < 0 {
+			return 0, fmt.Errorf("integer %d overflows uint64", value.Int())
+		}
 		return uint64(value.Int()), nil
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return value.Uint(), nil
 	case reflect.Float32, reflect.Float64:
-		return uint64(value.Float()), nil
+		f := value.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+			return 0, fmt.Errorf("number %v is not an integer", f)
+		}
+		if f < 0 || f >= 18446744073709551616.0 {
+			return 0, fmt.Errorf("number %v overflows uint64", f)
+		}
+		return uint64(f), nil
 	default:
 		return 0, fmt.Errorf("expected unsigned integer, got %T", raw)
 	}
@@ -573,11 +1077,59 @@ func toBytes(raw any) ([]byte, error) {
 	case []byte:
 		return value, nil
 	case string:
-		if decoded, err := base64.StdEncoding.DecodeString(value); err == nil {
-			return decoded, nil
+		// Accept padded and unpadded base64 (Jackson, the Java transport,
+		// accepts both), in the standard and URL-safe alphabets: the TS
+		// runtime's bytesFromAlias accepts '-_' as well, so a producer
+		// emitting base64url must not fail only on the Go client.
+		// Anything else is malformed wire data, not a literal string
+		// that should silently become the field bytes.
+		for _, enc := range []*base64.Encoding{
+			base64.StdEncoding, base64.RawStdEncoding,
+			base64.URLEncoding, base64.RawURLEncoding,
+		} {
+			if decoded, err := enc.DecodeString(value); err == nil {
+				return decoded, nil
+			}
 		}
-		return []byte(value), nil
+		return nil, fmt.Errorf("expected base64 string for bytes field, got %q", value)
 	default:
+		// Number slices (number[] in TS bytesFromAlias) round-trip
+		// in-memory alias forms from generic decoders that produce
+		// []any of float64; each element must be an integral byte.
+		rv := reflect.ValueOf(raw)
+		if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
+			out := make([]byte, rv.Len())
+			for i := 0; i < rv.Len(); i++ {
+				elem := rv.Index(i)
+				for elem.Kind() == reflect.Interface {
+					if elem.IsNil() {
+						return nil, fmt.Errorf("expected bytes, got %T", raw)
+					}
+					elem = elem.Elem()
+				}
+				switch elem.Kind() {
+				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+					if elem.Int() < 0 || elem.Int() > 255 {
+						return nil, fmt.Errorf("expected bytes, got %T", raw)
+					}
+					out[i] = byte(elem.Int())
+				case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+					if elem.Uint() > 255 {
+						return nil, fmt.Errorf("expected bytes, got %T", raw)
+					}
+					out[i] = byte(elem.Uint())
+				case reflect.Float32, reflect.Float64:
+					f := elem.Float()
+					if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f || f < 0 || f > 255 {
+						return nil, fmt.Errorf("expected bytes, got %T", raw)
+					}
+					out[i] = byte(f)
+				default:
+					return nil, fmt.Errorf("expected bytes, got %T", raw)
+				}
+			}
+			return out, nil
+		}
 		return nil, fmt.Errorf("expected bytes, got %T", raw)
 	}
 }

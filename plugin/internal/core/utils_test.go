@@ -1,9 +1,6 @@
 package core
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestNormalize(t *testing.T) {
 	t.Parallel()
@@ -13,6 +10,12 @@ func TestNormalize(t *testing.T) {
 		"/foo/":               "/foo",
 		"foo/bar/":            "/foo/bar",
 		"http://example.com/": "http://example.com",
+		// A trailing '/' in the query is literal data (?next=/home/),
+		// not a path separator: only the part before '?' is trimmed.
+		"/x?next=/home/":             "/x?next=/home/",
+		"/x?u=https://a/b/":          "/x?u=https://a/b/",
+		"/x/?q={v}":                  "/x?q={v}",
+		"http://example.com/x?u=/b/": "http://example.com/x?u=/b/",
 	}
 	for input, want := range cases {
 		if got := Normalize(input); got != want {
@@ -38,22 +41,5 @@ func TestToBase52(t *testing.T) {
 	}
 	if ToBase52(52) == ToBase52(0) {
 		t.Fatal("expected different values for different inputs")
-	}
-}
-
-func TestLimitNewlineAndAlignNewline(t *testing.T) {
-	t.Parallel()
-	var builder strings.Builder
-	builder.WriteString("line\n\n\n")
-	LimitNewline(&builder, 1)
-	if strings.Count(builder.String(), "\n") > 1 {
-		t.Fatalf("expected at most one trailing newline after limit, got %q", builder.String())
-	}
-
-	builder.Reset()
-	builder.WriteString("text")
-	AlignNewline(&builder, 2)
-	if !strings.HasSuffix(builder.String(), "\n\n") {
-		t.Fatalf("expected two trailing newlines, got %q", builder.String())
 	}
 }

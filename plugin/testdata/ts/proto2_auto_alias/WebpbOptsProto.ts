@@ -36,13 +36,16 @@ export class Level3 implements ILevel3, Webpb.WebpbMessage {
     const p = Webpb.toAlias(data, {
       a: "test1",
     }) as Record<string, unknown>;
-    return Object.assign(new Level3(), p);
+    const result = new Level3();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
-    return Webpb.toAlias(this, {
+    const p = Webpb.toAlias(this, {
       test1: "a",
-    });
+    }) as Record<string, unknown>;
+    return p;
   }
 }
 
@@ -91,7 +94,9 @@ export class Level2 implements ILevel2, Webpb.WebpbMessage {
       (p.test3 = (p.test3 as Webpb.WebpbMessage[]).map((x) =>
         Level3.fromAlias(x),
       ));
-    return Object.assign(new Level2(), p);
+    const result = new Level2();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
@@ -100,8 +105,6 @@ export class Level2 implements ILevel2, Webpb.WebpbMessage {
       test2: "b",
       test3: "c",
     }) as Record<string, unknown>;
-    p.b && (p.b = (p.b as Webpb.WebpbMessage).toWebpbAlias());
-    p.c && (p.c = (p.c as Webpb.WebpbMessage[]).map((x) => x.toWebpbAlias()));
     return p;
   }
 }
@@ -170,7 +173,9 @@ export class Level1 implements ILevel1, Webpb.WebpbMessage {
       (p.test5 = Webpb.mapValues(p.test5, (x) => Level3.fromAlias(x)));
     p?.test6 &&
       (p.test6 = Webpb.mapValues(p.test6, (x) => Level3.fromAlias(x)));
-    return Object.assign(new Level1(), p);
+    const result = new Level1();
+    Webpb.assign(p, result, []);
+    return result;
   }
 
   toWebpbAlias(): unknown {
@@ -182,11 +187,6 @@ export class Level1 implements ILevel1, Webpb.WebpbMessage {
       test5: "e",
       test6: "f",
     }) as Record<string, unknown>;
-    p.b && (p.b = (p.b as Webpb.WebpbMessage).toWebpbAlias());
-    p.c && (p.c = (p.c as Webpb.WebpbMessage[]).map((x) => x.toWebpbAlias()));
-    p.d && (p.d = (p.d as Webpb.WebpbMessage).toWebpbAlias());
-    p.e && (p.e = Webpb.mapValues(p.e, (x) => x.toWebpbAlias()));
-    p.f && (p.f = Webpb.mapValues(p.f, (x) => x.toWebpbAlias()));
     return p;
   }
 }

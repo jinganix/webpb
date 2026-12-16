@@ -5,15 +5,15 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/jinganix/webpb/plugin/internal/core"
 	webpb "github.com/jinganix/webpb/plugin/gen/webpb"
+	"github.com/jinganix/webpb/plugin/internal/core"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 const (
-	enumEmitModeTS        = "ts"
-	enumEmitModeJsDts     = "js_dts"
-	enumEmitModeTsAndJs   = "ts_and_js_dts"
+	enumEmitModeTS      = "ts"
+	enumEmitModeJsDts   = "js_dts"
+	enumEmitModeTsAndJs = "ts_and_js_dts"
 )
 
 // EnumOutputs holds generated enum artifacts.
@@ -28,6 +28,26 @@ type EnumGenerator struct {
 	webpbOpts   *webpb.TsFileOpts
 	fileOpts    *webpb.TsFileOpts
 	stringValue bool
+	// packageNames holds lowercased EffectivePackage names of every
+	// file in the request (set by Generator.Generate from the
+	// context). A js_dts enum whose name case-insensitively equals
+	// any package name would emit {Enum}.d.ts next to {pkg}.ts: on
+	// case-insensitive filesystems the shim's "./{Enum}" import
+	// resolves to the package file itself (TS2303/TS1261), so such
+	// enums fall back to inline emission.
+	packageNames map[string]struct{}
+	// splitFileName is the base name of the emitted .d.ts/.js pair. It
+	// differs from className only when another package declares an enum
+	// with the same name in the same request.
+	splitFileName string
+}
+
+func (g *EnumGenerator) packageNameClash(descriptor protoreflect.EnumDescriptor) bool {
+	if len(g.packageNames) == 0 {
+		return false
+	}
+	_, ok := g.packageNames[strings.ToLower(string(descriptor.Name()))]
+	return ok
 }
 
 // NewEnumGenerator creates an enum generator.
@@ -47,8 +67,30 @@ func (g *EnumGenerator) Generate(descriptor protoreflect.EnumDescriptor) (string
 	return outputs.InlineTS, nil
 }
 
+// validateTsEnumValues rejects enum members the TS runtime objects
+// cannot represent: __proto__ in an enum or ByName object literal sets
+// the prototype instead of creating the member.
+func validateTsEnumValues(descriptor protoreflect.EnumDescriptor) error {
+	values := descriptor.Values()
+	for i := 0; i < values.Len(); i++ {
+		if string(values.Get(i).Name()) == "__proto__" {
+			return fmt.Errorf("invalid TypeScript enum value name %q in %s: collides with Object prototype, rename the proto enum value", values.Get(i).Name(), descriptor.FullName())
+		}
+	}
+	return nil
+}
+
 // GenerateOutputs generates inline TS and optional js_dts split files.
 func (g *EnumGenerator) GenerateOutputs(descriptor protoreflect.EnumDescriptor) (EnumOutputs, error) {
+	if err := validateTsTypeName(string(descriptor.Name())); err != nil {
+		return EnumOutputs{}, err
+	}
+	if err := g.validateEmitMode(descriptor); err != nil {
+		return EnumOutputs{}, err
+	}
+	if err := validateTsEnumValues(descriptor); err != nil {
+		return EnumOutputs{}, err
+	}
 	engine, err := sharedTSEngine()
 	if err != nil {
 		return EnumOutputs{}, err
@@ -81,6 +123,9 @@ func (g *EnumGenerator) GenerateOutputs(descriptor protoreflect.EnumDescriptor) 
 
 // GenerateShim generates a package-level re-export shim for js_dts enums.
 func (g *EnumGenerator) GenerateShim(descriptor protoreflect.EnumDescriptor) (string, error) {
+	if err := g.validateEmitMode(descriptor); err != nil {
+		return "", err
+	}
 	if !g.usesJsDts(descriptor) {
 		return "", nil
 	}
@@ -104,6 +149,9 @@ func EnumUsesJsDts(fd protoreflect.FileDescriptor, descriptor protoreflect.EnumD
 }
 
 func (g *EnumGenerator) usesJsDts(descriptor protoreflect.EnumDescriptor) bool {
+	if g.packageNameClash(descriptor) {
+		return false
+	}
 	mode := g.emitMode(descriptor)
 	return mode == enumEmitModeJsDts || mode == enumEmitModeTsAndJs
 }
@@ -118,9 +166,28 @@ func (g *EnumGenerator) enumTemplateData(descriptor protoreflect.EnumDescriptor)
 		aliasKeyword = "enum"
 		aliasPrefix = "Enum"
 	}
+	enums := g.getEnums(descriptor)
+	// ByValue is keyed by wire value: allow_alias enums share one value
+	// across names, and duplicate keys are a TS2300 error in the .d.ts
+	// type literal (first name wins, matching generated fromValue).
+	seenValues := map[string]struct{}{}
+	byValueEnums := make([]map[string]string, 0, len(enums))
+	for _, entry := range enums {
+		if _, ok := seenValues[entry["value"]]; ok {
+			continue
+		}
+		seenValues[entry["value"]] = struct{}{}
+		byValueEnums = append(byValueEnums, entry)
+	}
+	fileName := g.splitFileName
+	if fileName == "" {
+		fileName = string(descriptor.Name())
+	}
 	return map[string]any{
 		"className":      string(descriptor.Name()),
-		"enums":          g.getEnums(descriptor),
+		"fileName":       fileName,
+		"enums":          enums,
+		"byValueEnums":   byValueEnums,
 		"primaryKeyword": primaryKeyword,
 		"aliasKeyword":   aliasKeyword,
 		"aliasPrefix":    aliasPrefix,
@@ -138,6 +205,25 @@ func (g *EnumGenerator) enumTs(descriptor protoreflect.EnumDescriptor) *webpb.Ts
 	return core.GetEnumOpts(descriptor, core.HasEnumTs).GetTs()
 }
 
+// validateEmitMode rejects enum_emit_mode values outside the
+// documented set instead of silently falling back to inline ts
+// emission (a typo like "js-dts" would otherwise produce the
+// const-enum inline shape the user explicitly opted out of).
+func (g *EnumGenerator) validateEmitMode(descriptor protoreflect.EnumDescriptor) error {
+	mode := g.resolveString(
+		descriptor,
+		func(o *webpb.TsEnumOpts) *string { return o.EnumEmitMode },
+		func(o *webpb.TsFileOpts) *string { return o.EnumEmitMode },
+		"",
+	)
+	switch mode {
+	case "", enumEmitModeTS, enumEmitModeJsDts, enumEmitModeTsAndJs:
+		return nil
+	default:
+		return fmt.Errorf("invalid enum_emit_mode %q for %s: must be one of ts, js_dts, ts_and_js_dts", mode, descriptor.FullName())
+	}
+}
+
 func (g *EnumGenerator) emitMode(descriptor protoreflect.EnumDescriptor) string {
 	mode := g.resolveString(
 		descriptor,
@@ -147,6 +233,19 @@ func (g *EnumGenerator) emitMode(descriptor protoreflect.EnumDescriptor) string 
 	)
 	switch mode {
 	case enumEmitModeJsDts, enumEmitModeTsAndJs:
+		// An enum named like its package would make the
+		// {Package}.ts shim re-export from "./{EnumName}", which
+		// resolves to the shim itself (TS2303 circular import).
+		// The comparison is case-insensitive: package "kind" with
+		// enum Kind collides the same way on case-insensitive
+		// filesystems (and TS1261 rejects the pair anywhere).
+		// Fall back to inline emission in the package file.
+		if g.packageNameClash(descriptor) {
+			return enumEmitModeTS
+		}
+		if pf := descriptor.ParentFile(); pf != nil && strings.EqualFold(string(descriptor.Name()), EffectivePackage(pf)) {
+			return enumEmitModeTS
+		}
 		return mode
 	default:
 		return enumEmitModeTS
@@ -271,23 +370,41 @@ func (g *EnumGenerator) getEnums(enumDescriptor protoreflect.EnumDescriptor) []m
 	values := enumDescriptor.Values()
 	for i := 0; i < values.Len(); i++ {
 		descriptor := values.Get(i)
+		value := g.getEnumValue(descriptor)
 		enums = append(enums, map[string]string{
 			"name":  string(descriptor.Name()),
-			"value": g.getEnumValue(descriptor),
+			"value": value,
+			"key":   enumByValueKey(value),
 		})
 	}
 	return enums
 }
 
 func (g *EnumGenerator) getEnumValue(descriptor protoreflect.EnumValueDescriptor) string {
-	opts := core.GetEnumValueOpts(descriptor, core.HasEnumValueOpt).GetOpt()
-	if opts.GetValue() == "" {
-		if g.stringValue {
-			return `"` + string(descriptor.Name()) + `"`
-		}
-		return fmt.Sprintf("%d", int32(descriptor.Number()))
+	if value, ok := core.EnumValueString(descriptor); ok {
+		return `"` + escapeTsStringContent(value) + `"`
 	}
-	return `"` + opts.GetValue() + `"`
+	if g.stringValue {
+		return `"` + string(descriptor.Name()) + `"`
+	}
+	return fmt.Sprintf("%d", int32(descriptor.Number()))
+}
+
+// enumByValueKey renders the object-literal key for a ByValue entry. A
+// negative numeric value cannot stand unquoted (`-1: "NEG"` is a syntax
+// error in JS/TS), so it is quoted; lookups by the numeric value coerce
+// to the same string key, matching positive values. A quoted
+// "__proto__" custom string value must be a computed key: a plain
+// literal __proto__ entry creates no own property in JS, so the
+// reverse lookup would return Object.prototype instead of the name.
+func enumByValueKey(value string) string {
+	if value == `"__proto__"` {
+		return `["__proto__"]`
+	}
+	if strings.HasPrefix(value, "-") {
+		return `"` + value + `"`
+	}
+	return value
 }
 
 func wrapEnumSplitFile(protoPath, body string) string {

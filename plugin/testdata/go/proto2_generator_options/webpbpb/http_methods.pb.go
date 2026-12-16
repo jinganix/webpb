@@ -6,12 +6,13 @@ package webpbpb
 
 import (
 	"fmt"
+	webpb "github.com/jinganix/webpb/runtime/go"
 )
 
 const (
 	PostRequestClass   = "PostRequest"
 	PostRequestMethod  = "POST"
-	PostRequestContext = "api"
+	PostRequestContext = "/api"
 )
 
 type PostRequest struct {
@@ -26,12 +27,12 @@ func NewPostRequest() *PostRequest {
 func (m *PostRequest) WebpbClass() string   { return PostRequestClass }
 func (m *PostRequest) WebpbMethod() string  { return PostRequestMethod }
 func (m *PostRequest) WebpbContext() string { return PostRequestContext }
-func (m *PostRequest) WebpbPath() string    { return fmt.Sprintf("/items/%v", m.Id) }
+func (m *PostRequest) WebpbPath() string    { return fmt.Sprintf("/items/%v", webpb.PathValue(m.Id)) }
 
 const (
 	PutRequestClass   = "PutRequest"
 	PutRequestMethod  = "PUT"
-	PutRequestContext = "api"
+	PutRequestContext = "/api"
 )
 
 type PutRequest struct {
@@ -46,12 +47,12 @@ func NewPutRequest() *PutRequest {
 func (m *PutRequest) WebpbClass() string   { return PutRequestClass }
 func (m *PutRequest) WebpbMethod() string  { return PutRequestMethod }
 func (m *PutRequest) WebpbContext() string { return PutRequestContext }
-func (m *PutRequest) WebpbPath() string    { return fmt.Sprintf("/items/%v", m.Id) }
+func (m *PutRequest) WebpbPath() string    { return fmt.Sprintf("/items/%v", webpb.PathValue(m.Id)) }
 
 const (
 	DeleteRequestClass   = "DeleteRequest"
 	DeleteRequestMethod  = "DELETE"
-	DeleteRequestContext = "api"
+	DeleteRequestContext = "/api"
 )
 
 type DeleteRequest struct {
@@ -65,4 +66,4 @@ func NewDeleteRequest() *DeleteRequest {
 func (m *DeleteRequest) WebpbClass() string   { return DeleteRequestClass }
 func (m *DeleteRequest) WebpbMethod() string  { return DeleteRequestMethod }
 func (m *DeleteRequest) WebpbContext() string { return DeleteRequestContext }
-func (m *DeleteRequest) WebpbPath() string    { return fmt.Sprintf("/items/%v", m.Id) }
+func (m *DeleteRequest) WebpbPath() string    { return fmt.Sprintf("/items/%v", webpb.PathValue(m.Id)) }

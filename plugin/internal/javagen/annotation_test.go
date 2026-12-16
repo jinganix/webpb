@@ -72,6 +72,11 @@ func TestParseAnnotation(t *testing.T) {
 			want:  `@JsonProperty("fieldName")`,
 		},
 		{
+			name:  "positional string containing equals sign",
+			input: `@JsonProperty("a=b")`,
+			want:  `@JsonProperty("a=b")`,
+		},
+		{
 			name:  "boolean named argument",
 			input: "@JsonIgnoreProperties(ignoreUnknown = true)",
 			want:  "@JsonIgnoreProperties(ignoreUnknown = true)",

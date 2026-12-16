@@ -178,6 +178,30 @@ class WebpbMessageMappingProcessorTest {
   }
 
   @Test
+  @DisplayName("should inherit path from superclass message")
+  void shouldInheritPathFromSuperclassMessage() throws Exception {
+    // When: the parameter is a hand-written subclass of FooRequest, so
+    // WEBPB_PATH only exists on the parent class.
+    Compilation compilation =
+        javac()
+            .withProcessors(new WebpbMessageMappingProcessor())
+            .compile(forResource("message/SampleInherited.java"));
+
+    // Then: the inherited path must land in the generated annotation
+    // (visible as a class-file constant), not just compile.
+    assertThat(compilation).succeeded();
+    String classFile = "";
+    for (javax.tools.JavaFileObject file : compilation.generatedFiles()) {
+      if (file.getName().contains("SampleInherited.class")) {
+        try (java.io.InputStream in = file.openInputStream()) {
+          classFile = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+      }
+    }
+    org.assertj.core.api.Assertions.assertThat(classFile).contains("/foo");
+  }
+
+  @Test
   @DisplayName("should throw when init is called without required services")
   void shouldThrowWhenInitIsCalledWithoutRequiredServices() {
     // Given

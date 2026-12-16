@@ -189,7 +189,6 @@ option (m_opts).ts = {auto_alias: true};
 | `ts` | `enum_by_value` | 生成 `XByValue` 反向映射（数 → 名）；默认 `false` |
 | `ts` | `enum_helpers` | 在存在 `by_name` / `by_value` 映射时生成 `xFromName` / `xToName` 辅助函数；默认 `false` |
 | `ts` | `enum_emit_mode` | 枚举输出形态：`ts`（默认）、`js_dts`、`ts_and_js_dts` |
-| `go` | `import` | 额外的 Go import |
 | `go` | `int64_as_string` | 将 `int64` / `uint64` 字段序列化为 Go `string` |
 | `go` | `auto_alias` | 由 proto 字段名派生 wire key（别名形式，如 `a`、`b`…） |
 | `go` | `enum_auto_alias` | 生成 `ConstX` 别名枚举类型及 `Alias()` / `Value()` 转换 |
@@ -525,7 +524,7 @@ dependencies {
 ```kotlin
 webpb {
   webpbVersion = "0.0.44"      // 默认与 Gradle 插件版本一致
-  protobufVersion = "4.36.2"   // com.google.protobuf:protoc 版本
+  protobufVersion = "4.37.0"   // com.google.protobuf:protoc 版本
   cleanOutput = false          // 默认 true：生成前删除输出目录
   localPluginPath = "/path/to/webpb-protoc-java" // 跳过 Maven 解析
 }
@@ -538,7 +537,7 @@ webpb {
 ```kotlin
 protobuf {
   protoc {
-    artifact = "com.google.protobuf:protoc:4.36.2"
+    artifact = "com.google.protobuf:protoc:4.37.0"
   }
   plugins {
     id("ts") {
@@ -561,7 +560,7 @@ protobuf {
 ```xml
 <properties>
   <webpb.version>0.0.44</webpb.version>
-  <protobuf.version>4.36.2</protobuf.version>
+  <protobuf.version>4.37.0</protobuf.version>
 </properties>
 
 <dependencies>
