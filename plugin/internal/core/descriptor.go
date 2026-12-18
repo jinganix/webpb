@@ -430,17 +430,15 @@ func validateAccessor(accessor string, descriptor protoreflect.MessageDescriptor
 			return false
 		}
 		if i == len(names)-1 {
-			// A map as the final placeholder segment has no agreed
-			// rendering: TS query() expands entries, Go PathValue
-			// dumps "map[k:v]", and the Java runtime throws trying
-			// to coerce an ObjectNode to String. Message-typed and
-			// bytes finals are the same problem (TS "[object Object]",
-			// Go struct dump, Java coercion throw / base64 for bytes).
-			// Reject at codegen like traversal through a map;
-			// repeated scalar/enum finals stay supported via joining.
+			// A map<string, enum> final is the pageable sort convention
+			// (sort={pageable.sort}): TS query() expands entries into repeated
+			// `sort=field,direction` parameters. Other map values have no
+			// agreed rendering across runtimes, so stay rejected.
 			if field.IsMap() {
-				return false
+				return IsEnum(GetMapValueDescriptor(field))
 			}
+			// Message-typed and bytes finals have no agreed rendering
+			// (TS "[object Object]", Go struct dump, Java coercion throw).
 			switch field.Kind() {
 			case protoreflect.MessageKind, protoreflect.GroupKind, protoreflect.BytesKind:
 				return false
