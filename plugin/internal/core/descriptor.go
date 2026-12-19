@@ -414,15 +414,24 @@ func GetMapValueDescriptor(field protoreflect.FieldDescriptor) protoreflect.Fiel
 
 // Validation validates path variable accessors against a message descriptor.
 func Validation(group commons.SegmentGroup, descriptor protoreflect.MessageDescriptor, files []protoreflect.FileDescriptor) error {
-	for _, segment := range group.Segments() {
-		if segment.IsAccessor() && !validateAccessor(segment.Value(), descriptor, files) {
+	for _, segment := range group.PathSegments() {
+		if segment.IsAccessor() && !validateAccessor(segment.Value(), descriptor, files, false) {
+			return fmt.Errorf("invalid accessor %s", segment.Value())
+		}
+	}
+	for _, segment := range group.QuerySegments() {
+		if segment.IsAccessor() && !validateAccessor(segment.Value(), descriptor, files, true) {
 			return fmt.Errorf("invalid accessor %s", segment.Value())
 		}
 	}
 	return nil
 }
 
-func validateAccessor(accessor string, descriptor protoreflect.MessageDescriptor, files []protoreflect.FileDescriptor) bool {
+// validateAccessor checks one dotted accessor. allowMapFinal controls whether a
+// map may be the final segment: query parameters have a cross-runtime
+// expansion convention (repeated key=k,v), while path segments have no agreed
+// rendering (TS "[object Object]", Go "map[...]", Java coercion error).
+func validateAccessor(accessor string, descriptor protoreflect.MessageDescriptor, files []protoreflect.FileDescriptor, allowMapFinal bool) bool {
 	names := strings.Split(accessor, ".")
 	for i, name := range names {
 		field := findMemberField(files, descriptor, name)
@@ -430,15 +439,13 @@ func validateAccessor(accessor string, descriptor protoreflect.MessageDescriptor
 			return false
 		}
 		if i == len(names)-1 {
-			// A map<string, enum> final is the pageable sort convention
-			// (sort={pageable.sort}): TS query() expands entries into repeated
-			// `sort=field,direction` parameters. Other map values have no
-			// agreed rendering across runtimes, so stay rejected.
+			// Map finals are only valid in query parameters. Message/group/bytes
+			// finals have no agreed rendering (TS "[object Object]", Go struct
+			// dump, Java coercion throw). A map field reflects as a message kind,
+			// so it must be handled before the switch.
 			if field.IsMap() {
-				return IsEnum(GetMapValueDescriptor(field))
+				return allowMapFinal
 			}
-			// Message-typed and bytes finals have no agreed rendering
-			// (TS "[object Object]", Go struct dump, Java coercion throw).
 			switch field.Kind() {
 			case protoreflect.MessageKind, protoreflect.GroupKind, protoreflect.BytesKind:
 				return false

@@ -112,22 +112,27 @@ func TestTsNegativeEnumDefault(t *testing.T) {
 	}
 }
 
-func TestTsMapFinalPlaceholderRejected(t *testing.T) {
+func TestTsMapFinalPlaceholderAccepted(t *testing.T) {
 	entry := &descriptorpb.DescriptorProto{Name: proto.String("AttrsEntry"), Options: &descriptorpb.MessageOptions{MapEntry: proto.Bool(true)},
 		Field: []*descriptorpb.FieldDescriptorProto{strField("key", 1, ""), strField("value", 2, "")}}
 	attrs := tsStrField("attrs", 1, ".p.M.AttrsEntry")
 	attrs.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
-	for _, path := range []string{"/x?attrs={attrs}", "/x/{attrs}"} {
+	build := func(path string) protoreflect.FileDescriptor {
 		m := &descriptorpb.DescriptorProto{
 			Name:       proto.String("M"),
 			Options:    msgOptsFor(&webpb.OptMessageOpts{Path: proto.String(path)}),
 			Field:      []*descriptorpb.FieldDescriptorProto{attrs},
 			NestedType: []*descriptorpb.DescriptorProto{entry},
 		}
-		fd := tsFile([]*descriptorpb.DescriptorProto{m}, nil)
-		if _, err := tsGenerate(t, fd, []protoreflect.FileDescriptor{fd}); err == nil {
-			t.Fatalf("path %s: map final placeholder must be rejected (TS expands, Go dumps, Java throws)", path)
-		}
+		return tsFile([]*descriptorpb.DescriptorProto{m}, nil)
+	}
+	fd := build("/x?attrs={attrs}")
+	if _, err := tsGenerate(t, fd, []protoreflect.FileDescriptor{fd}); err != nil {
+		t.Fatalf("query map final placeholder must stay valid: %v", err)
+	}
+	pathFd := build("/x/{attrs}")
+	if _, err := tsGenerate(t, pathFd, []protoreflect.FileDescriptor{pathFd}); err == nil {
+		t.Fatal("path map final placeholder must be rejected")
 	}
 }
 

@@ -87,22 +87,27 @@ func TestGoDeepNestedCrossFileFlattened(t *testing.T) {
 	}
 }
 
-func TestGoMapFinalPlaceholderRejected(t *testing.T) {
+func TestGoMapFinalPlaceholderAccepted(t *testing.T) {
 	entry := &descriptorpb.DescriptorProto{Name: proto.String("AttrsEntry"), Options: &descriptorpb.MessageOptions{MapEntry: proto.Bool(true)},
 		Field: []*descriptorpb.FieldDescriptorProto{msgField("key", 1, ""), msgField("value", 2, "")}}
 	attrs := msgField("attrs", 1, ".p.M.AttrsEntry")
 	attrs.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
-	for _, path := range []string{"/x?attrs={attrs}", "/x/{attrs}"} {
+	build := func(path string) protoreflect.FileDescriptor {
 		m := &descriptorpb.DescriptorProto{
 			Name:       proto.String("M"),
 			Options:    msgOptsP(&webpb.OptMessageOpts{Path: proto.String(path)}),
 			Field:      []*descriptorpb.FieldDescriptorProto{attrs},
 			NestedType: []*descriptorpb.DescriptorProto{entry},
 		}
-		fd := goFile(m)
-		if _, err := gogen.NewGenerator().Generate([]protoreflect.FileDescriptor{fd}, fd, gogen.Options{}); err == nil {
-			t.Fatalf("path %s: map final placeholder must be rejected (Go PathValue dumps map[...])", path)
-		}
+		return goFile(m)
+	}
+	fd := build("/x?attrs={attrs}")
+	if _, err := gogen.NewGenerator().Generate([]protoreflect.FileDescriptor{fd}, fd, gogen.Options{}); err != nil {
+		t.Fatalf("query map final placeholder must stay valid: %v", err)
+	}
+	pathFd := build("/x/{attrs}")
+	if _, err := gogen.NewGenerator().Generate([]protoreflect.FileDescriptor{pathFd}, pathFd, gogen.Options{}); err == nil {
+		t.Fatal("path map final placeholder must be rejected")
 	}
 }
 
