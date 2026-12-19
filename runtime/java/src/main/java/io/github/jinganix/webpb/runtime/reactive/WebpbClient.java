@@ -26,6 +26,7 @@ import java.net.URL;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClient.RequestHeadersSpec;
@@ -113,6 +114,14 @@ public class WebpbClient {
               webClient.method(context.getMethod()).uri(url).bodyValue(body);
           if (headers != null) {
             spec.headers(headers);
+          }
+          MediaType contentType = transportMapper.contentType();
+          if (contentType != null) {
+            spec.headers(h -> {
+              if (h.getContentType() == null) {
+                h.setContentType(contentType);
+              }
+            });
           }
           spec.attributes(attributes);
           return spec.retrieve()

@@ -39,6 +39,9 @@ func TestMergeTSMainUnionsImportsAndBodies(t *testing.T) {
 	if strings.Contains(merged, "b.proto") {
 		t.Fatalf("second file header must be dropped:\n%s", merged)
 	}
+	if !strings.Contains(merged, "// a.proto") {
+		t.Fatalf("first file provenance must be kept:\n%s", merged)
+	}
 	typeIdx := strings.Index(merged, "import type")
 	nsIdx := strings.Index(merged, `import * as Webpb`)
 	dynIdx := strings.Index(merged, `import("./AFromAlias")`)

@@ -18,6 +18,7 @@
 
 package io.github.jinganix.webpb.sample.backend.controller;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -85,6 +86,15 @@ class StoreControllerTest {
     mvc.perform(request(new StoreListRequest(new PageablePb(true, 2, 11, null))))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors.['pageable.size']", is("must be less than or equal to 10")));
+  }
+
+  @Test
+  @DisplayName("should return bad request when a query value has the wrong type")
+  void shouldReturnBadRequestWhenQueryValueHasWrongType() throws Exception {
+    // When / Then
+    mvc.perform(MockMvcRequestBuilders.get("/stores?page=abc&size=2"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.storeListRequest", containsString("Invalid query value")));
   }
 
   @Test

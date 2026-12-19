@@ -1,15 +1,8 @@
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-} from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { downloadBinary } from "./download.js";
 import { monorepoPluginPath, readPackageVersion } from "./package-root.js";
 import { executableExtension, webpbReleasePlatform } from "./platform.js";
 import type { ExitFn } from "./resolve-protoc.js";
@@ -59,27 +52,7 @@ export async function downloadReleaseBinary(
   const releasePlatform = webpbReleasePlatform(platform);
   const assetName = `webpb-protoc-ts-${releasePlatform}${ext}`;
   const url = `https://github.com/jinganix/webpb/releases/download/v${version}/${assetName}`;
-  mkdirSync(dirname(destination), { recursive: true });
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to download ${url}: HTTP ${response.status}`);
-  }
-  if (!response.body) {
-    throw new Error(`Failed to download ${url}: empty response body`);
-  }
-  // Download to a temp file and rename on success: a partial file left at
-  // the cache destination would be trusted by existsSync on the next run.
-  const tempPath = `${destination}.tmp-${process.pid}`;
-  try {
-    await pipeline(response.body, createWriteStream(tempPath));
-  } catch (error) {
-    rmSync(tempPath, { force: true });
-    throw error;
-  }
-  if (platform !== "win32") {
-    chmodSync(tempPath, 0o755);
-  }
-  renameSync(tempPath, destination);
+  await downloadBinary(url, destination, platform);
 }
 
 export function findPluginDir(root: string): string | undefined {

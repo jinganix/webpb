@@ -1,15 +1,8 @@
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-} from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { join } from "node:path";
+import { downloadBinary } from "./download.js";
 import { executableExtension, protocMavenClassifier } from "./platform.js";
 import { readBundledVersions } from "./versions.js";
 
@@ -58,27 +51,7 @@ export async function downloadProtocFromMaven(
   const classifier = protocMavenClassifier(platform);
   const fileName = `protoc-${protobufVersion}-${classifier}.exe`;
   const url = `https://repo1.maven.org/maven2/com/google/protobuf/protoc/${protobufVersion}/${fileName}`;
-  mkdirSync(dirname(destination), { recursive: true });
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to download ${url}: HTTP ${response.status}`);
-  }
-  if (!response.body) {
-    throw new Error(`Failed to download ${url}: empty response body`);
-  }
-  // Download to a temp file and rename on success: a partial file left at
-  // the cache destination would be trusted by existsSync on the next run.
-  const tempPath = `${destination}.tmp-${process.pid}`;
-  try {
-    await pipeline(response.body, createWriteStream(tempPath));
-  } catch (error) {
-    rmSync(tempPath, { force: true });
-    throw error;
-  }
-  if (platform !== "win32") {
-    chmodSync(tempPath, 0o755);
-  }
-  renameSync(tempPath, destination);
+  await downloadBinary(url, destination, platform);
 }
 
 export async function resolveProtoc(

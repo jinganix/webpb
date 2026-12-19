@@ -357,6 +357,24 @@ function base64Value(code: number): number {
   return -1;
 }
 
+// Uint8Array.from silently wraps out-of-range floats and coerces
+// non-numbers to 0; Go's toBytes rejects all of those.
+function toBytes(values: unknown[]): Uint8Array {
+  return Uint8Array.from(values, (element) => {
+    if (
+      typeof element !== "number" ||
+      !Number.isInteger(element) ||
+      element < 0 ||
+      element > 255
+    ) {
+      throw new Error(
+        `expected byte values for bytes field, got ${JSON.stringify(element)}`,
+      );
+    }
+    return element;
+  });
+}
+
 // Decodes the base64 wire form of a bytes field (the form Jackson and
 // Go's encoding/json produce) into a Uint8Array, mirroring the Go
 // runtime's toBytes acceptance: standard alphabet, padded or
@@ -371,7 +389,7 @@ export function bytesFromAlias(value: unknown): Uint8Array {
     return new Uint8Array(value);
   }
   if (Array.isArray(value)) {
-    return Uint8Array.from(value as number[]);
+    return toBytes(value);
   }
   if (typeof value !== "string") {
     throw new Error(
@@ -423,7 +441,7 @@ export function bytesToAlias(value: unknown): string {
       : value instanceof ArrayBuffer
         ? new Uint8Array(value)
         : Array.isArray(value)
-          ? Uint8Array.from(value as number[])
+          ? toBytes(value)
           : undefined;
   if (!bytes) {
     throw new Error(`expected bytes for alias encoding, got ${typeof value}`);

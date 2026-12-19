@@ -29,6 +29,7 @@ import com.google.protobuf.Descriptors.EnumValueDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Descriptors.FileDescriptor;
 import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.Message;
 import com.google.protobuf.UnknownFieldSet;
 import io.github.jinganix.webpb.utilities.descriptor.WebpbExtend.EnumOpts;
 import io.github.jinganix.webpb.utilities.descriptor.WebpbExtend.EnumValueOpts;
@@ -50,6 +51,29 @@ import java.util.stream.Stream;
 public class OptionUtils {
 
   private OptionUtils() {}
+
+  @FunctionalInterface
+  private interface OptsParser<T> {
+    T parse(ByteString bytes) throws InvalidProtocolBufferException;
+  }
+
+  private static <T extends Message> T parseOpts(
+      UnknownFieldSet fieldSet, OptsParser<T> parser, Predicate<T> predicate, T fallback) {
+    for (Field field : fieldSet.asMap().values()) {
+      for (ByteString byteString : field.getLengthDelimitedList()) {
+        T opts;
+        try {
+          opts = parser.parse(byteString);
+        } catch (InvalidProtocolBufferException e) {
+          continue;
+        }
+        if (predicate.test(opts)) {
+          return opts;
+        }
+      }
+    }
+    return fallback;
+  }
 
   /**
    * Resolve Webpb {@link FileOpts} from {@link FileDescriptor} with a filter.
@@ -74,21 +98,11 @@ public class OptionUtils {
     if (fileDescriptor == null) {
       return FileOpts.getDefaultInstance();
     }
-    UnknownFieldSet fieldSet = fileDescriptor.getOptions().getUnknownFields();
-    for (Field field : fieldSet.asMap().values()) {
-      for (ByteString byteString : field.getLengthDelimitedList()) {
-        FileOpts opts;
-        try {
-          opts = FileOpts.parseFrom(byteString);
-        } catch (InvalidProtocolBufferException e) {
-          continue;
-        }
-        if (predicate.test(opts)) {
-          return opts;
-        }
-      }
-    }
-    return FileOpts.getDefaultInstance();
+    return parseOpts(
+        fileDescriptor.getOptions().getUnknownFields(),
+        FileOpts::parseFrom,
+        predicate,
+        FileOpts.getDefaultInstance());
   }
 
   /**
@@ -102,21 +116,11 @@ public class OptionUtils {
     if (descriptor == null) {
       return MessageOpts.getDefaultInstance();
     }
-    UnknownFieldSet fieldSet = descriptor.getOptions().getUnknownFields();
-    for (Field field : fieldSet.asMap().values()) {
-      for (ByteString byteString : field.getLengthDelimitedList()) {
-        MessageOpts opts;
-        try {
-          opts = MessageOpts.parseFrom(byteString);
-        } catch (InvalidProtocolBufferException e) {
-          continue;
-        }
-        if (predicate.test(opts)) {
-          return opts;
-        }
-      }
-    }
-    return MessageOpts.getDefaultInstance();
+    return parseOpts(
+        descriptor.getOptions().getUnknownFields(),
+        MessageOpts::parseFrom,
+        predicate,
+        MessageOpts.getDefaultInstance());
   }
 
   /**
@@ -130,21 +134,11 @@ public class OptionUtils {
     if (descriptor == null) {
       return EnumOpts.getDefaultInstance();
     }
-    UnknownFieldSet fieldSet = descriptor.getOptions().getUnknownFields();
-    for (Field field : fieldSet.asMap().values()) {
-      for (ByteString byteString : field.getLengthDelimitedList()) {
-        EnumOpts opts;
-        try {
-          opts = EnumOpts.parseFrom(byteString);
-        } catch (InvalidProtocolBufferException e) {
-          continue;
-        }
-        if (predicate.test(opts)) {
-          return opts;
-        }
-      }
-    }
-    return EnumOpts.getDefaultInstance();
+    return parseOpts(
+        descriptor.getOptions().getUnknownFields(),
+        EnumOpts::parseFrom,
+        predicate,
+        EnumOpts.getDefaultInstance());
   }
 
   /**
@@ -158,21 +152,11 @@ public class OptionUtils {
     if (descriptor == null) {
       return FieldOpts.getDefaultInstance();
     }
-    UnknownFieldSet fieldSet = descriptor.getOptions().getUnknownFields();
-    for (Field field : fieldSet.asMap().values()) {
-      for (ByteString byteString : field.getLengthDelimitedList()) {
-        FieldOpts opts;
-        try {
-          opts = FieldOpts.parseFrom(byteString);
-        } catch (InvalidProtocolBufferException e) {
-          continue;
-        }
-        if (predicate.test(opts)) {
-          return opts;
-        }
-      }
-    }
-    return FieldOpts.getDefaultInstance();
+    return parseOpts(
+        descriptor.getOptions().getUnknownFields(),
+        FieldOpts::parseFrom,
+        predicate,
+        FieldOpts.getDefaultInstance());
   }
 
   /**
@@ -187,21 +171,11 @@ public class OptionUtils {
     if (descriptor == null) {
       return EnumValueOpts.getDefaultInstance();
     }
-    UnknownFieldSet fieldSet = descriptor.getOptions().getUnknownFields();
-    for (Field field : fieldSet.asMap().values()) {
-      for (ByteString byteString : field.getLengthDelimitedList()) {
-        EnumValueOpts opts;
-        try {
-          opts = EnumValueOpts.parseFrom(byteString);
-        } catch (InvalidProtocolBufferException e) {
-          continue;
-        }
-        if (predicate.test(opts)) {
-          return opts;
-        }
-      }
-    }
-    return EnumValueOpts.getDefaultInstance();
+    return parseOpts(
+        descriptor.getOptions().getUnknownFields(),
+        EnumValueOpts::parseFrom,
+        predicate,
+        EnumValueOpts.getDefaultInstance());
   }
 
   /**

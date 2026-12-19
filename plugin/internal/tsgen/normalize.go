@@ -5,18 +5,28 @@ import (
 	"strings"
 )
 
+var (
+	// Blank line after header comment block before imports or exports.
+	headerBlankLine = regexp.MustCompile(`(?m)(// https://github.com/jinganix/webpb\n)\n*(import |export )`)
+	// Blank line between the provenance comment and imports or exports.
+	provenanceBlankLine = regexp.MustCompile(`(?m)(// [^\n]+\.proto\n)\n*(import |export )`)
+	// Blank line before static fromAlias.
+	topLevelFromAliasBlankLine = regexp.MustCompile(`(?m)(  static create\([^\n]+\n    return [^\n]+;\n  \})\n(  static fromAlias)`)
+	nestedFromAliasBlankLine   = regexp.MustCompile(`(?m)(    static create\([^\n]+\n      return [^\n]+;\n    \})\n(    static fromAlias)`)
+	// Remove blank line before namespace closing brace.
+	namespaceClosingBlankLine = regexp.MustCompile(`(?m)(\n  \}\n)\n+(\})`)
+	// Collapse excessive blank lines and trim trailing whitespace.
+	multiBlankLine = regexp.MustCompile(`\n{3,}`)
+)
+
 func normalizeTsTemplateOutput(content string) string {
 	content = normalizeTsInterfaceBlocks(content)
-	// Blank line after header comment block before imports or exports.
-	content = regexp.MustCompile(`(?m)(// https://github.com/jinganix/webpb\n)\n*(import |export )`).ReplaceAllString(content, "$1\n\n$2")
-	content = regexp.MustCompile(`(?m)(// [^\n]+\.proto\n)\n*(import |export )`).ReplaceAllString(content, "$1\n\n$2")
-	// Blank line before static fromAlias.
-	content = regexp.MustCompile(`(?m)(  static create\([^\n]+\n    return [^\n]+;\n  \})\n(  static fromAlias)`).ReplaceAllString(content, "$1\n\n$2")
-	content = regexp.MustCompile(`(?m)(    static create\([^\n]+\n      return [^\n]+;\n    \})\n(    static fromAlias)`).ReplaceAllString(content, "$1\n\n$2")
-	// Remove blank line before namespace closing brace.
-	content = regexp.MustCompile(`(?m)(\n  \}\n)\n+(\})`).ReplaceAllString(content, "$1$2")
-	// Collapse excessive blank lines and trim trailing whitespace.
-	content = regexp.MustCompile(`\n{3,}`).ReplaceAllString(content, "\n\n")
+	content = headerBlankLine.ReplaceAllString(content, "$1\n\n$2")
+	content = provenanceBlankLine.ReplaceAllString(content, "$1\n\n$2")
+	content = topLevelFromAliasBlankLine.ReplaceAllString(content, "$1\n\n$2")
+	content = nestedFromAliasBlankLine.ReplaceAllString(content, "$1\n\n$2")
+	content = namespaceClosingBlankLine.ReplaceAllString(content, "$1$2")
+	content = multiBlankLine.ReplaceAllString(content, "\n\n")
 	return strings.TrimRight(content, "\n") + "\n"
 }
 

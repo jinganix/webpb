@@ -45,6 +45,15 @@ describe("bytesFromAlias / bytesToAlias", () => {
     expect(bytesFromAlias(new Uint8Array([1, 2, 3]).buffer)).toEqual(bytes);
   });
 
+  it.each([300, -1, 1.5, "a", null])(
+    "rejects invalid numeric array %j like the Go runtime",
+    (element) => {
+      const values = [element];
+      expect(() => bytesFromAlias(values)).toThrow(/byte values/);
+      expect(() => bytesToAlias(values)).toThrow(/byte values/);
+    },
+  );
+
   it("rejects non-string scalars on decode", () => {
     expect(() => bytesFromAlias(42)).toThrow(/base64/);
     expect(() => bytesFromAlias(null)).toThrow(/base64/);
