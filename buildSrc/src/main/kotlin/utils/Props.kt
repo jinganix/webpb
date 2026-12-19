@@ -28,7 +28,6 @@ object Props {
   lateinit var group: String
   lateinit var version: String
   var jacocoMinCoverage: Double = 1.0
-  var releaseRepo: String = ""
   var snapshotRepo: String = ""
 
   fun initialize(project: Project) {

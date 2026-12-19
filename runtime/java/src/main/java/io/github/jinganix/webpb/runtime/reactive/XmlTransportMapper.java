@@ -19,6 +19,7 @@
 package io.github.jinganix.webpb.runtime.reactive;
 
 import io.github.jinganix.webpb.runtime.common.JacksonConfig;
+import org.springframework.http.MediaType;
 import tools.jackson.dataformat.xml.XmlMapper;
 
 /** XML {@link TransportMapper} implementation. */
@@ -36,5 +37,10 @@ public class XmlTransportMapper extends AbstractObjectMapperTransportMapper {
    */
   public XmlTransportMapper(XmlMapper.Builder builder) {
     super(JacksonConfig.configureTransport(builder).build());
+  }
+
+  @Override
+  public MediaType contentType() {
+    return MediaType.APPLICATION_XML;
   }
 }

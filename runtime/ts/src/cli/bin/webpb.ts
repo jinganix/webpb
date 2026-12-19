@@ -79,10 +79,10 @@ export async function bootstrapMain(
   argv: string[] = process.argv,
   moduleUrl: string | URL = import.meta.url,
 ): Promise<void> {
-  if (!isMainModule(moduleUrl, argv)) {
-    return;
+  const code = await runMainEntrypoint(argv, moduleUrl);
+  if (code !== undefined) {
+    process.exit(code);
   }
-  process.exit((await runMainEntrypoint(argv, moduleUrl)) ?? 0);
 }
 
 if (process.env.VITEST !== "true") {

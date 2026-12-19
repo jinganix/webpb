@@ -3,6 +3,7 @@ package template
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"text/template"
 
@@ -50,7 +51,7 @@ func Funcs() template.FuncMap {
 				keys = append(keys, k)
 			}
 			// TreeMap order
-			stringsSliceSort(keys)
+			sort.Strings(keys)
 			return keys
 		},
 		"get": func(m map[string]any, key string) any {
@@ -92,16 +93,6 @@ func hasContent(v any) bool {
 			return rv.Len() > 0
 		default:
 			return true
-		}
-	}
-}
-
-func stringsSliceSort(ss []string) {
-	for i := 0; i < len(ss); i++ {
-		for j := i + 1; j < len(ss); j++ {
-			if ss[j] < ss[i] {
-				ss[i], ss[j] = ss[j], ss[i]
-			}
 		}
 	}
 }

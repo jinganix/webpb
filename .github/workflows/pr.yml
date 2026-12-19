@@ -116,6 +116,12 @@ jobs:
         working-directory: plugin
         run: go test ./...
 
+      - name: Run Go runtime tests
+        if: runner.os != 'Windows'
+        shell: bash
+        working-directory: runtime/go
+        run: go test ./...
+
       - name: Check sample frontend
         if: runner.os != 'Windows'
         working-directory: sample/frontend

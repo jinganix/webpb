@@ -39,13 +39,9 @@ export class HttpService {
         const castType = responseType as unknown as {
           fromAlias: (data: unknown) => T;
         };
-        return {
-          data: castType.fromAlias(res.data),
-          log: {
-            ...log,
-            response: castType.fromAlias(res.data),
-          },
-        };
+        const data = castType.fromAlias(res.data);
+        log.response = data;
+        return { data, log };
       }
       return { data: res.data, log };
     } catch (error) {

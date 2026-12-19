@@ -29,6 +29,7 @@ import io.github.jinganix.webpb.runtime.model.FooRequest;
 import io.github.jinganix.webpb.runtime.model.FooResponse;
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -138,6 +139,59 @@ class WebpbClientTest {
     // When / Then
     assertThatThrownBy(() -> client.request(request, FooResponse.class))
         .isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  @DisplayName("should send json content type when no header is set")
+  void shouldSendJsonContentTypeWhenNoHeaderIsSet() {
+    // Given
+    AtomicReference<HttpHeaders> sentHeaders = new AtomicReference<>();
+    WebClient webClient =
+        WebClient.builder()
+            .exchangeFunction(clientRequest -> {
+              sentHeaders.set(clientRequest.headers());
+              return Mono.just(
+                  ClientResponse.create(HttpStatus.OK).body("{\"id\": \"1\"}").build());
+            })
+            .build();
+    WebpbUtils.clearContextCache();
+    WebpbClient client = new WebpbClient(webClient);
+
+    // When
+    client.request(new FooRequest(), FooResponse.class);
+
+    // Then
+    assertThat(sentHeaders.get().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+  }
+
+  @Test
+  @DisplayName("should keep explicit content type header")
+  void shouldKeepExplicitContentTypeHeader() {
+    // Given
+    AtomicReference<HttpHeaders> sentHeaders = new AtomicReference<>();
+    WebClient webClient =
+        WebClient.builder()
+            .exchangeFunction(clientRequest -> {
+              sentHeaders.set(clientRequest.headers());
+              return Mono.just(
+                  ClientResponse.create(HttpStatus.OK).body("{\"id\": \"1\"}").build());
+            })
+            .build();
+    WebpbUtils.clearContextCache();
+    WebpbClient client = new WebpbClient(webClient);
+    client.setHeaders(headers -> headers.setContentType(MediaType.APPLICATION_XML));
+
+    // When
+    client.request(new FooRequest(), FooResponse.class);
+
+    // Then
+    assertThat(sentHeaders.get().getContentType()).isEqualTo(MediaType.APPLICATION_XML);
+  }
+
+  @Test
+  @DisplayName("should declare xml content type for xml mapper")
+  void shouldDeclareXmlContentTypeForXmlMapper() {
+    assertThat(new XmlTransportMapper().contentType()).isEqualTo(MediaType.APPLICATION_XML);
   }
 
   @Test

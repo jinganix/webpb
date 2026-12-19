@@ -19,7 +19,6 @@
 package utils
 
 import org.gradle.api.Project
-import java.util.*
 import kotlin.reflect.KMutableProperty
 import kotlin.reflect.full.memberProperties
 
@@ -40,12 +39,10 @@ object Vers {
   lateinit var versionJacoco: String
   lateinit var versionJakartaServletApi: String
   lateinit var versionJakartaXml: String
-  lateinit var versionJavaParser: String
   lateinit var versionJupiter: String
   lateinit var versionLombok: String
   lateinit var versionMockitoCore: String
   lateinit var versionMockitoInline: String
-  lateinit var versionNetty: String
   lateinit var versionProtobufGradlePlugin: String
   lateinit var versionProtobufJava: String
   lateinit var versionReactorNetty: String
@@ -54,7 +51,7 @@ object Vers {
   lateinit var versionSpringFramework: String
   lateinit var webpb: String
 
-  fun initialize(project: Project, override: Properties) {
+  fun initialize(project: Project) {
     if (initialized) {
       return
     }
@@ -64,9 +61,7 @@ object Vers {
         return
       }
       val key = it.name
-      if (override.containsKey(key)) {
-        it.setter.call(this, override.getProperty(key))
-      } else if (project.hasProperty(key)) {
+      if (project.hasProperty(key)) {
         it.setter.call(this, project.property(key))
       }
     }

@@ -1,8 +1,6 @@
 import com.diffplug.gradle.spotless.SpotlessExtension
 import org.gradle.external.javadoc.StandardJavadocDocletOptions
-import java.io.FileInputStream
 import java.math.BigDecimal
-import java.util.*
 import utils.Props
 import utils.Vers
 import utils.Vers.versionAssertj
@@ -23,9 +21,8 @@ plugins {
 
 val javaVersion = JavaVersion.VERSION_21
 
-val properties = Properties()
 Props.initialize(project)
-Vers.initialize(project, properties)
+Vers.initialize(project)
 
 java {
   sourceCompatibility = javaVersion

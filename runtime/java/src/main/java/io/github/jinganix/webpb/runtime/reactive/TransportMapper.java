@@ -18,6 +18,8 @@
 
 package io.github.jinganix.webpb.runtime.reactive;
 
+import org.springframework.http.MediaType;
+
 /** TransportMapper interface. */
 public interface TransportMapper {
 
@@ -38,4 +40,13 @@ public interface TransportMapper {
    * @return {@link T}
    */
   <T> T readValue(byte[] src, Class<T> valueType);
+
+  /**
+   * Media type of the serialized body, or {@code null} when the mapper declares none.
+   *
+   * @return media type
+   */
+  default MediaType contentType() {
+    return null;
+  }
 }

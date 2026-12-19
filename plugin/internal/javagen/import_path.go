@@ -66,10 +66,6 @@ func (p ImportPath) matchExpr(parts []string, names *[]string) bool {
 		return strings.HasSuffix(p.path, expr)
 	}
 	if len(parts) == 1 {
-		if p.identifier == parts[0] {
-			*names = append(*names, parts[0])
-			return true
-		}
 		return false
 	}
 	return p.matchExpr(parts[:len(parts)-1], names)

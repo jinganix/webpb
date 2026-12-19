@@ -76,30 +76,41 @@ func mapFinalFile(t *testing.T, valueType descriptorpb.FieldDescriptorProto_Type
 	return fd
 }
 
-func validateMapFinal(t *testing.T, fd protoreflect.FileDescriptor) error {
+func validateMapFinal(t *testing.T, path string, fd protoreflect.FileDescriptor) error {
 	t.Helper()
-	group, err := commons.Of("/x?page={pageable.page}&sort={pageable.sort}")
+	group, err := commons.Of(path)
 	if err != nil {
 		t.Fatalf("Of: %v", err)
 	}
 	return core.Validation(group, fd.Messages().ByName("ListRequest"), []protoreflect.FileDescriptor{fd})
 }
 
-// sort={pageable.sort} is the standard pageable sort query: TS query()
-// expands a map<string, enum> into repeated `sort=field,direction`
+// sort={pageable.sort} is the standard pageable sort query: TS query(), Go
+// Query() and the Java runtime expand a map into repeated `sort=field,value`
 // parameters. Codegen must keep accepting it.
 func TestValidationAcceptsEnumMapFinalAccessor(t *testing.T) {
 	fd := mapFinalFile(t, descriptorpb.FieldDescriptorProto_TYPE_ENUM, ".p.Direction")
-	if err := validateMapFinal(t, fd); err != nil {
+	if err := validateMapFinal(t, "/x?page={pageable.page}&sort={pageable.sort}", fd); err != nil {
 		t.Fatalf("enum map final accessor must stay valid: %v", err)
 	}
 }
 
-// Other map values still have no agreed rendering across runtimes, so
-// the codegen guard must keep rejecting them.
-func TestValidationRejectsStringMapFinalAccessor(t *testing.T) {
+// Map finals of any value type were accepted before 0.0.45 and downstream
+// protos still use them in query parameters, so codegen must keep accepting
+// them there.
+func TestValidationAcceptsStringMapFinalAccessor(t *testing.T) {
 	fd := mapFinalFile(t, descriptorpb.FieldDescriptorProto_TYPE_STRING, "")
-	if err := validateMapFinal(t, fd); err == nil {
-		t.Fatal("string map final accessor must be rejected")
+	if err := validateMapFinal(t, "/x?sort={pageable.sort}", fd); err != nil {
+		t.Fatalf("string map final accessor must stay valid: %v", err)
+	}
+}
+
+// Path segments have no agreed map rendering across runtimes (TS
+// "[object Object]", Go "map[...]", Java coercion error), so map finals stay
+// rejected in the path portion.
+func TestValidationRejectsMapFinalInPathSegment(t *testing.T) {
+	fd := mapFinalFile(t, descriptorpb.FieldDescriptorProto_TYPE_STRING, "")
+	if err := validateMapFinal(t, "/x/{pageable.sort}", fd); err == nil {
+		t.Fatal("map final in path segment must be rejected")
 	}
 }

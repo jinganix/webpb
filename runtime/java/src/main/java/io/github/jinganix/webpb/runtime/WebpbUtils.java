@@ -34,6 +34,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -370,7 +371,29 @@ public class WebpbUtils {
     for (UrlSegment segment : group.getQuerySegments()) {
       if (segment.isAccessor()) {
         JsonNode node = resolveNode(data, segment.getValue());
-        if (node != null && node.isArray()) {
+        if (node != null && node.isObject() && hasLength(segment.getKey())) {
+          // Map query field: expand entries into repeated key=k,v parameters,
+          // matching TS query() and Go Query(). Empty inner values emit the
+          // key only; empty map keys are skipped.
+          List<String> mapKeys = new ArrayList<>();
+          node.propertyNames().forEach(mapKeys::add);
+          Collections.sort(mapKeys);
+          for (String mapKey : mapKeys) {
+            if (!hasLength(mapKey)) {
+              continue;
+            }
+            JsonNode mapValue = node.get(mapKey);
+            String value = stringifyNode(mapValue);
+            if (mapValue == null
+                || mapValue.isNull()
+                || (mapValue.isString() && !hasLength(value))) {
+              appendQuery(builder, link, segment.getKey(), mapKey);
+            } else {
+              appendQuery(builder, link, segment.getKey(), mapKey + "," + value);
+            }
+            link = "&";
+          }
+        } else if (node != null && node.isArray()) {
           // Repeated query field: emit one key=value per element, matching
           // the server-side collection handling in updateMessage (which
           // reads repeated parameter values). resolve() on an array node
@@ -382,6 +405,9 @@ public class WebpbUtils {
               link = "&";
             }
           }
+        } else if (node != null && node.isObject()) {
+          // Flag-only query segment (empty key) has no k=v form for a map:
+          // skip it like TS query() and Go Query().
         } else if (node != null) {
           String value = stringifyNode(node);
           if (hasLength(value) && !"null".equals(value)) {

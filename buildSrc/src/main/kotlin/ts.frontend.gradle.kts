@@ -5,7 +5,6 @@ import utils.Props
 import utils.Vers
 import utils.Vers.versionProtobufJava
 import utils.goProtocPluginPath
-import java.util.*
 
 plugins {
   id("com.google.protobuf")
@@ -14,7 +13,7 @@ plugins {
 }
 
 Props.initialize(project)
-Vers.initialize(project, Properties())
+Vers.initialize(project)
 
 repositories {
   mavenLocal()

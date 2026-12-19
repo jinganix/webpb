@@ -83,22 +83,27 @@ func TestJavaDeepNestedEnumCrossFile(t *testing.T) {
 	}
 }
 
-func TestJavaMapFinalPlaceholderRejected(t *testing.T) {
+func TestJavaMapFinalPlaceholderAccepted(t *testing.T) {
 	entry := &descriptorpb.DescriptorProto{Name: proto.String("AttrsEntry"), Options: &descriptorpb.MessageOptions{MapEntry: proto.Bool(true)},
 		Field: []*descriptorpb.FieldDescriptorProto{jStr8("key", 1), jStr8("value", 2)}}
 	attrs := jField("attrs", 1, descriptorpb.FieldDescriptorProto_TYPE_MESSAGE, ".p.M.AttrsEntry", nil)
 	attrs.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
-	for _, path := range []string{"/x?attrs={attrs}", "/x/{attrs}"} {
+	build := func(path string) protoreflect.FileDescriptor {
 		m := &descriptorpb.DescriptorProto{
 			Name:       proto.String("M"),
 			Options:    jMsgOpts(&webpb.OptMessageOpts{Path: proto.String(path)}),
 			Field:      []*descriptorpb.FieldDescriptorProto{attrs},
 			NestedType: []*descriptorpb.DescriptorProto{entry},
 		}
-		fd := jFileWithEnums([]*descriptorpb.DescriptorProto{m}, nil)
-		if _, err := javagen.NewGenerator().Generate(fd, []protoreflect.FileDescriptor{fd}); err == nil {
-			t.Fatalf("path %s: map final placeholder must be rejected (Java runtime throws on ObjectNode)", path)
-		}
+		return jFileWithEnums([]*descriptorpb.DescriptorProto{m}, nil)
+	}
+	fd := build("/x?attrs={attrs}")
+	if _, err := javagen.NewGenerator().Generate(fd, []protoreflect.FileDescriptor{fd}); err != nil {
+		t.Fatalf("query map final placeholder must stay valid: %v", err)
+	}
+	pathFd := build("/x/{attrs}")
+	if _, err := javagen.NewGenerator().Generate(pathFd, []protoreflect.FileDescriptor{pathFd}); err == nil {
+		t.Fatal("path map final placeholder must be rejected")
 	}
 }
 

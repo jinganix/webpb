@@ -413,13 +413,6 @@ func PathValue(value any) string {
 	if !ok {
 		return ""
 	}
-	if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
-		parts := make([]string, rv.Len())
-		for i := 0; i < rv.Len(); i++ {
-			parts[i] = sprintValue(rv.Index(i))
-		}
-		return urlEncode(strings.Join(parts, ","))
-	}
 	return urlEncode(sprintValue(rv))
 }
 
@@ -530,10 +523,8 @@ func sprintValue(v reflect.Value) string {
 	case reflect.Slice, reflect.Array:
 		// Nested slices join flat with commas, like TS String(array):
 		// String([Uint8Array([1,2])]) is "1,2", not Go's "[1 2]" that
-		// fmt.Sprint produced for [][]byte elements.
-		if isByteSlice(derefed) {
-			return bytesQueryValue(derefed)
-		}
+		// fmt.Sprint produced for [][]byte elements. Byte slices render
+		// as one comma-joined decimal value, like TS String(Uint8Array).
 		parts := make([]string, derefed.Len())
 		for i := 0; i < derefed.Len(); i++ {
 			parts[i] = sprintValue(derefed.Index(i))
@@ -613,16 +604,6 @@ func isByteSlice(value reflect.Value) bool {
 	return value.Type().Elem().Kind() == reflect.Uint8
 }
 
-// bytesQueryValue renders a byte slice the way TS String(Uint8Array)
-// does: decimal byte values joined with commas, as one parameter.
-func bytesQueryValue(value reflect.Value) string {
-	parts := make([]string, value.Len())
-	for i := 0; i < value.Len(); i++ {
-		parts[i] = sprintValue(value.Index(i))
-	}
-	return strings.Join(parts, ",")
-}
-
 // Query renders query parameters, matching the TypeScript runtime semantics.
 //
 // Parity with TS query(): outer keys are sorted; plain objects expand to
@@ -672,7 +653,6 @@ func Query(pre string, params map[string]any) string {
 			continue
 		} else {
 			rvOuter = derefed
-			value = derefed.Interface()
 		}
 		if key == "" {
 			// Bare flag value; maps under an empty key have no "k=v" form
@@ -682,7 +662,7 @@ func Query(pre string, params map[string]any) string {
 				continue
 			case reflect.Slice, reflect.Array:
 				if isByteSlice(rvOuter) {
-					push(key, bytesQueryValue(rvOuter))
+					push(key, sprintValue(rvOuter))
 					break
 				}
 				// One bare segment per element, like TS query() and the
@@ -695,84 +675,52 @@ func Query(pre string, params map[string]any) string {
 			}
 			continue
 		}
-		switch typed := value.(type) {
-		case []string:
-			// One key=value per element (repeated parameters), matching
-			// TS query() and the Java server's collection handling.
-			// Comma-joining made the Java server store "a,b" as a single
-			// collection element.
-			for _, element := range typed {
-				push(key, element)
+		if rvOuter.Kind() == reflect.Map {
+			// Generic map expansion, equivalent to TS isPlainObject
+			// branch. Keys stringify like JS object keys (integer
+			// keys sort lexicographically after stringification);
+			// nil/"" values only push the key.
+			if rvOuter.Len() == 0 {
+				continue
 			}
-		case map[string]string:
-			innerKeys := make([]string, 0, len(typed))
-			for mapKey := range typed {
-				innerKeys = append(innerKeys, mapKey)
+			innerKeys := make([]string, 0, rvOuter.Len())
+			keyValues := make(map[string]reflect.Value, rvOuter.Len())
+			for _, mk := range rvOuter.MapKeys() {
+				ks := sprintValue(mk)
+				if _, ok := keyValues[ks]; !ok {
+					innerKeys = append(innerKeys, ks)
+				}
+				keyValues[ks] = mk
 			}
 			sort.Strings(innerKeys)
 			for _, mapKey := range innerKeys {
-				// An empty inner key emits nothing, matching the TS
-				// plain-object branch and the generic map branch below
-				// (which skips it); emitting ",value" here diverged.
 				if mapKey == "" {
 					continue
 				}
-				mapValue := typed[mapKey]
-				if mapValue == "" {
+				mv := rvOuter.MapIndex(keyValues[mapKey])
+				// A nil value or an empty string counts as empty (TS
+				// empty inner value emits the key only); sprintValue
+				// alone would render ptr-to-"" as "a," because the
+				// derefed "" still joins with the comma.
+				mvDeref, derefOk := derefValue(mv)
+				if !mv.IsValid() || isEmptyQueryValue(mv) || !derefOk ||
+					!mvDeref.IsValid() ||
+					(mvDeref.Kind() == reflect.String && mvDeref.Len() == 0) {
 					push(key, mapKey)
-				} else {
-					push(key, mapKey+","+mapValue)
-				}
-			}
-		default:
-			rv := rvOuter
-			if rv.Kind() == reflect.Map {
-				// Generic map expansion, equivalent to TS isPlainObject
-				// branch. Keys stringify like JS object keys (integer
-				// keys sort lexicographically after stringification);
-				// nil/"" values only push the key.
-				if rv.Len() == 0 {
 					continue
 				}
-				innerKeys := make([]string, 0, rv.Len())
-				keyValues := make(map[string]reflect.Value, rv.Len())
-				for _, mk := range rv.MapKeys() {
-					ks := sprintValue(mk)
-					if _, ok := keyValues[ks]; !ok {
-						innerKeys = append(innerKeys, ks)
-					}
-					keyValues[ks] = mk
-				}
-				sort.Strings(innerKeys)
-				for _, mapKey := range innerKeys {
-					if mapKey == "" {
-						continue
-					}
-					mv := rv.MapIndex(keyValues[mapKey])
-					// A nil value or an empty string counts as empty (TS
-					// empty inner value emits the key only); sprintValue
-					// alone would render ptr-to-"" as "a," because the
-					// derefed "" still joins with the comma.
-					mvDeref, derefOk := derefValue(mv)
-					if !mv.IsValid() || isEmptyQueryValue(mv) || !derefOk ||
-						!mvDeref.IsValid() ||
-						(mvDeref.Kind() == reflect.String && mvDeref.Len() == 0) {
-						push(key, mapKey)
-						continue
-					}
-					push(key, mapKey+","+sprintValue(mv))
-				}
-			} else if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
-				if isByteSlice(rv) {
-					push(key, bytesQueryValue(rv))
-				} else {
-					for i := 0; i < rv.Len(); i++ {
-						push(key, sprintValue(rv.Index(i)))
-					}
-				}
-			} else {
-				push(key, sprintValue(rvOuter))
+				push(key, mapKey+","+sprintValue(mv))
 			}
+		} else if rvOuter.Kind() == reflect.Slice || rvOuter.Kind() == reflect.Array {
+			if isByteSlice(rvOuter) {
+				push(key, sprintValue(rvOuter))
+			} else {
+				for i := 0; i < rvOuter.Len(); i++ {
+					push(key, sprintValue(rvOuter.Index(i)))
+				}
+			}
+		} else {
+			push(key, sprintValue(rvOuter))
 		}
 	}
 	if len(queries) == 0 {
