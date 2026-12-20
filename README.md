@@ -530,7 +530,7 @@ Optional configuration:
 ```kotlin
 webpb {
   webpbVersion = "0.0.46"      // defaults to the Gradle plugin version
-  protobufVersion = "4.37.0"   // com.google.protobuf:protoc version
+  protobufVersion = "4.37.1"   // com.google.protobuf:protoc version
   cleanOutput = false          // default true: delete output dir before generation
   localPluginPath = "/path/to/webpb-protoc-java" // skip Maven resolution
 }
@@ -543,7 +543,7 @@ Manual setup (without the convention plugin) is also supported:
 ```kotlin
 protobuf {
   protoc {
-    artifact = "com.google.protobuf:protoc:4.37.0"
+    artifact = "com.google.protobuf:protoc:4.37.1"
   }
   plugins {
     id("ts") {
@@ -566,7 +566,7 @@ Use [protobuf-maven-plugin](https://www.xolstice.org/protobuf-maven-plugin/) wit
 ```xml
 <properties>
   <webpb.version>0.0.46</webpb.version>
-  <protobuf.version>4.37.0</protobuf.version>
+  <protobuf.version>4.37.1</protobuf.version>
 </properties>
 
 <dependencies>
