@@ -524,7 +524,7 @@ dependencies {
 ```kotlin
 webpb {
   webpbVersion = "0.0.46"      // 默认与 Gradle 插件版本一致
-  protobufVersion = "4.37.0"   // com.google.protobuf:protoc 版本
+  protobufVersion = "4.37.1"   // com.google.protobuf:protoc 版本
   cleanOutput = false          // 默认 true：生成前删除输出目录
   localPluginPath = "/path/to/webpb-protoc-java" // 跳过 Maven 解析
 }
@@ -537,7 +537,7 @@ webpb {
 ```kotlin
 protobuf {
   protoc {
-    artifact = "com.google.protobuf:protoc:4.37.0"
+    artifact = "com.google.protobuf:protoc:4.37.1"
   }
   plugins {
     id("ts") {
@@ -560,7 +560,7 @@ protobuf {
 ```xml
 <properties>
   <webpb.version>0.0.46</webpb.version>
-  <protobuf.version>4.37.0</protobuf.version>
+  <protobuf.version>4.37.1</protobuf.version>
 </properties>
 
 <dependencies>

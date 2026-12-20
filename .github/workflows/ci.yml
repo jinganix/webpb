@@ -95,7 +95,7 @@ jobs:
 
       - name: Setup protoc
         shell: bash
-        run: bash .github/scripts/setup-protoc.sh 37.0
+        run: bash .github/scripts/setup-protoc.sh 37.1
 
       - name: Build with Gradle
         run: ./gradlew clean build --no-daemon --info -PskipGoTest=true
@@ -166,7 +166,7 @@ jobs:
 
       - name: Setup protoc
         shell: bash
-        run: bash .github/scripts/setup-protoc.sh 37.0
+        run: bash .github/scripts/setup-protoc.sh 37.1
 
       # No Setup Go here by design: with plugin/bin removed and the local Go
       # build excluded (-x), the Gradle plugin must resolve the protoc binaries
@@ -235,7 +235,7 @@ jobs:
 
       - name: Setup protoc
         shell: bash
-        run: bash .github/scripts/setup-protoc.sh 37.0
+        run: bash .github/scripts/setup-protoc.sh 37.1
 
       - name: Build with Gradle
         run: ./gradlew clean build --no-daemon -PskipGoTest=true
