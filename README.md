@@ -500,13 +500,13 @@ Apply the [protobuf Gradle plugin](https://github.com/google/protobuf-gradle-plu
 ```kotlin
 plugins {
   id("com.google.protobuf") version "0.9.6"
-  id("io.github.jinganix.webpb.java") version "0.0.46"
+  id("io.github.jinganix.webpb.java") version "0.0.47"
 }
 
 dependencies {
-  protobuf("io.github.jinganix.webpb:webpb-proto:0.0.46")
-  implementation("io.github.jinganix.webpb:webpb-runtime:0.0.46")
-  annotationProcessor("io.github.jinganix.webpb:webpb-processor:0.0.46")
+  protobuf("io.github.jinganix.webpb:webpb-proto:0.0.47")
+  implementation("io.github.jinganix.webpb:webpb-runtime:0.0.47")
+  annotationProcessor("io.github.jinganix.webpb:webpb-processor:0.0.47")
   // your .proto module or files
   protobuf(project(":your-proto-module"))
 }
@@ -517,11 +517,11 @@ dependencies {
 ```kotlin
 plugins {
   id("com.google.protobuf") version "0.9.6"
-  id("io.github.jinganix.webpb.ts") version "0.0.46"
+  id("io.github.jinganix.webpb.ts") version "0.0.47"
 }
 
 dependencies {
-  protobuf("io.github.jinganix.webpb:webpb-proto:0.0.46")
+  protobuf("io.github.jinganix.webpb:webpb-proto:0.0.47")
 }
 ```
 
@@ -529,7 +529,7 @@ Optional configuration:
 
 ```kotlin
 webpb {
-  webpbVersion = "0.0.46"      // defaults to the Gradle plugin version
+  webpbVersion = "0.0.47"      // defaults to the Gradle plugin version
   protobufVersion = "4.37.1"   // com.google.protobuf:protoc version
   cleanOutput = false          // default true: delete output dir before generation
   localPluginPath = "/path/to/webpb-protoc-java" // skip Maven resolution
@@ -547,7 +547,7 @@ protobuf {
   }
   plugins {
     id("ts") {
-      artifact = "io.github.jinganix.webpb:webpb-protoc-ts:0.0.46:all@jar"
+      artifact = "io.github.jinganix.webpb:webpb-protoc-ts:0.0.47:all@jar"
     }
   }
   generateProtoTasks {
@@ -565,7 +565,7 @@ Use [protobuf-maven-plugin](https://www.xolstice.org/protobuf-maven-plugin/) wit
 
 ```xml
 <properties>
-  <webpb.version>0.0.46</webpb.version>
+  <webpb.version>0.0.47</webpb.version>
   <protobuf.version>4.37.1</protobuf.version>
 </properties>
 
